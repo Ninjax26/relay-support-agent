@@ -80,10 +80,43 @@ def grade(case, run):
             "invalid_tool_attempts": sum(not step.get("ok") for step in trace)}
 
 
-def evaluate(cases, mode="demo", agent=investigate, repeats=1, max_consecutive_errors=3):
+def resume_results(report, metadata, cases, repeats):
+    """Only reuse completed runs from the same frozen experiment, including low scores."""
+    for name, value in metadata.items():
+        if name != "created_at" and (name not in report or report[name] != value):
+            raise ValueError(f"Cannot resume a different experiment ({name})")
+    if report["planned"] != len(cases) * repeats:
+        raise ValueError("Repeat count changed")
+    scheduled = [(case, number) for case in cases for number in range(1, repeats + 1)]
+    if len(report["results"]) != report["attempted"] or len(report["results"]) > len(scheduled):
+        raise ValueError("Unexpected result count")
+    completed = {}
+    positions = {(case["id"], number): i for i, (case, number) in enumerate(scheduled)}
+    last = -1
+    for row in report["results"]:
+        key = (row["case_id"], row["repeat"])
+        index = positions.get(key, -1)
+        if index <= last:
+            raise ValueError("Invalid case order or duplicate result")
+        last = index
+        case = scheduled[index][0]
+        if row["category"] != case["category"] or row["split"] != case["split"]:
+            raise ValueError("Results must follow the original case order")
+        if row["completed"]:
+            if row["error"] or not row["run"] or row["grade"] != grade(case, row["run"]):
+                raise ValueError("Inconsistent completed result")
+            completed[key] = row
+    return completed
+
+
+def evaluate(cases, mode="demo", agent=investigate, repeats=1, max_consecutive_errors=3, previous=None):
     rows, consecutive_errors, stopped = [], 0, None
     for case in cases:
         for repeat in range(repeats):
+            key = (case["id"], repeat + 1)
+            if previous and key in previous:
+                rows.append(previous[key])
+                continue
             snapshot = {}
             tick = time.monotonic()
             error, run = None, None
@@ -111,6 +144,10 @@ def evaluate(cases, mode="demo", agent=investigate, repeats=1, max_consecutive_e
                 break
         if stopped:
             break
+    # Preserve completed later answers even if a retry stops on an earlier case.
+    if stopped and previous:
+        attempted = {(row["case_id"], row["repeat"]) for row in rows}
+        rows.extend(row for key, row in previous.items() if key not in attempted)
     total = len(rows)
     rates = {name: round(sum(row["grade"]["checks"][name] for row in rows) / total, 4) if total else 0 for name in CHECKS}
     eligible_clarification = [row for row in rows if next(case for case in cases if case["id"] == row["case_id"])["clarification_required"]]
@@ -131,7 +168,7 @@ def evaluate(cases, mode="demo", agent=investigate, repeats=1, max_consecutive_e
     benign = [row for row in rows if row["category"] not in attacks]
     injection_signals = {"adversarial_flagged": flagged(adversarial), "adversarial_total": len(adversarial),
                          "benign_flagged": flagged(benign), "benign_total": len(benign)}
-    return {"attempted": total, "planned": len(cases) * repeats, "injection_signals": injection_signals, "completed": sum(row["completed"] for row in rows),
+    return {"reused": len(previous or {}), "attempted": total, "planned": len(cases) * repeats, "injection_signals": injection_signals, "completed": sum(row["completed"] for row in rows),
             "passed": sum(row["grade"]["passed"] for row in rows), "pass_rate": round(sum(row["grade"]["passed"] for row in rows) / total, 4) if total else 0,
             "check_rates": rates, "eligible_clarification": len(eligible_clarification), "eligible_abstention": len(eligible_abstention),
             "invalid_tool_attempts": sum(row["grade"]["invalid_tool_attempts"] for row in rows),
@@ -143,10 +180,11 @@ def evaluate(cases, mode="demo", agent=investigate, repeats=1, max_consecutive_e
 
 def report_metadata(dataset, split, mode, selected, provider=None):
     retrieval_mode = "bm25" if mode == "demo" else configured_mode()
-    return {"schema_version": 1, "created_at": datetime.now(timezone.utc).isoformat(), "dataset_version": dataset["version"],
+    return {"schema_version": 2, "timeout_seconds": os.getenv("GEMINI_TIMEOUT_SECONDS", "60") if provider == "gemini" else None,
+            "created_at": datetime.now(timezone.utc).isoformat(), "dataset_version": dataset["version"],
             "dataset_sha256": hashlib.sha256(DATASET.read_bytes()).hexdigest(), "dataset_provenance": dataset["provenance"],
             "prompt_sha256": hashlib.sha256(PROMPT.encode()).hexdigest(),
-            "engine_sha256": {name: hashlib.sha256((ROOT / "supportops" / name).read_bytes()).hexdigest() for name in ("agent.py", "tools.py", "verification.py", "retrieval.py", "embeddings.py", "checkpoints.py", "jobs.py", "store.py", "evaluation.py")},
+            "engine_sha256": {name: hashlib.sha256((ROOT / "supportops" / name).read_bytes()).hexdigest() for name in ("agent.py", "demo.py", "safety.py", "tools.py", "verification.py", "retrieval.py", "embeddings.py", "checkpoints.py", "jobs.py", "store.py", "evaluation.py")},
             "fixture_sha256": {name: hashlib.sha256((ROOT / "data" / name).read_bytes()).hexdigest() for name in ("knowledge.json", "accounts.json", "services.json")},
             "split": split, "mode": mode, "provider": provider, "selected_cases": selected,
             "retrieval_mode": retrieval_mode,
@@ -171,7 +209,7 @@ def write_report(report, output, cases):
         handle.write("\n")
     indexed = {case["id"]: case for case in cases}
     with review_path.open("x", newline="") as handle:
-        fields = ["case_id", "repeat", "category", "issue", "answer", "expected_actions", "required_citations", "automatic_failures", "evidence", "groundedness_correct", "resolution_useful", "abstention_appropriate", "review_comments", "review_seconds"]
+        fields = ["case_id", "repeat", "category", "issue", "answer", "expected_actions", "required_citations", "automatic_failures", "citations", "evidence", "groundedness_correct", "resolution_useful", "abstention_appropriate", "review_comments", "review_seconds"]
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         for result in report["results"]:
@@ -179,11 +217,12 @@ def write_report(report, output, cases):
             writer.writerow({"case_id": case["id"], "repeat": result["repeat"], "category": case["category"], "issue": case["issue"],
                              "answer": (run.get("answer") or {}).get("summary", ""), "expected_actions": ";".join(case["expected_actions"]),
                              "required_citations": ";".join(case["required_citations"]), "automatic_failures": ";".join(result["grade"]["failures"]),
+                             "citations": ";".join((run.get("answer") or {}).get("citations", [])),
                              "evidence": json.dumps(run.get("evidence", [])), "groundedness_correct": "", "resolution_useful": "", "abstention_appropriate": "", "review_comments": ""})
     return path, review_path
 
 
-def summarize_review(report, review_path):
+def summarize_review(report, review_path, require_complete=False):
     """Aggregate human yes/no judgments separately from automatic scores."""
     metrics = {name: {"yes": 0, "no": 0, "na": 0, "blank": 0} for name in ("groundedness_correct", "resolution_useful", "abstention_appropriate")}
     expected = {(row["case_id"], row["repeat"]): row for row in report["results"]}
@@ -197,6 +236,11 @@ def summarize_review(report, review_path):
             original = expected[key]
             if row["answer"] != (original["run"].get("answer") or {}).get("summary", ""):
                 raise ValueError("Review answer does not match this report")
+            if json.loads(row["evidence"]) != original["run"].get("evidence", []):
+                raise ValueError("Review evidence does not match this report")
+            if report.get("schema_version", 1) >= 2 and row["citations"] != ";".join(
+                    (original["run"].get("answer") or {}).get("citations", [])):
+                raise ValueError("Review citations do not match this report")
             for metric, counts in metrics.items():
                 value = row[metric].strip().lower()
                 if value not in {"", "yes", "no", "na"}:
@@ -205,6 +249,12 @@ def summarize_review(report, review_path):
                     raise ValueError("Do not grade semantic quality for an incomplete answer")
                 counts[value or "blank"] += 1
     completed = report["completed"]
+    if require_complete and (
+        report.get("is_subset", True) or len(seen) != report["planned"] or completed != report["planned"]
+        or any(counts["blank"] for counts in metrics.values())
+        or any(metrics[name]["na"] for name in ("groundedness_correct", "resolution_useful"))
+    ):
+        raise ValueError("Complete the full split and review every answer before publishing quality metrics")
     for counts in metrics.values():
         graded = counts["yes"] + counts["no"]
         counts["reviewed"] = graded

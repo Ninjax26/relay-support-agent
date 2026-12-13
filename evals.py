@@ -1,4 +1,5 @@
 """Deterministic regression evaluation; not a measure of live LLM quality."""
+import hashlib
 import json
 import argparse
 import os
@@ -7,7 +8,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from supportops.agent import investigate, provider_config
-from supportops.evaluation import load_cases, evaluate, report_metadata, write_report
+from supportops.evaluation import load_cases, evaluate, report_metadata, write_report, resume_results
 
 CASES = [
     ("Duplicate charge on my invoice", "acct_demo", "billing_review", "ACCOUNT"),
@@ -33,7 +34,10 @@ if __name__ == "__main__":
     parser.add_argument("--prompt-key", action="store_true", help="Enter the selected provider key in a hidden local terminal prompt")
     parser.add_argument("--output", help="Quality report .json path; a human-review CSV is also created")
     parser.add_argument("--validate", action="store_true", help="Validate the quality dataset without running agents")
+    parser.add_argument("--resume-from", type=Path, help="Reuse completed answers from a matching quality report")
     args = parser.parse_args()
+    if args.resume_from and (args.suite != "quality" or args.validate):
+        parser.error("--resume-from requires a quality run")
     if not 1 <= args.repeat <= 5:
         parser.error("--repeat must be between 1 and 5")
     dataset, quality_cases = load_cases(args.split)
@@ -67,14 +71,23 @@ if __name__ == "__main__":
         output = args.output or str(Path("reports") / ("quality-" + mode + "-" + args.split + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f") + ".json"))
         if Path(output).suffix != ".json" or Path(output).exists() or Path(output).with_suffix(".review.csv").exists():
             parser.error("Use a new .json report path; existing reports must not be overwritten")
-        report = {**report_metadata(dataset, args.split, mode, len(selected), provider_config()["provider"] if args.live else None),
-                  "is_subset": len(selected) < len(quality_cases), "split_total": len(quality_cases),
-                  **evaluate(selected, mode=mode, repeats=args.repeat)}
+        metadata = {**report_metadata(dataset, args.split, mode, len(selected), provider_config()["provider"] if args.live else None),
+                    "is_subset": len(selected) < len(quality_cases), "split_total": len(quality_cases)}
+        previous, parent = {}, None
+        if args.resume_from:
+            try:
+                raw = args.resume_from.read_bytes()
+                previous = resume_results(json.loads(raw), metadata, selected, args.repeat)
+                parent = hashlib.sha256(raw).hexdigest()
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                parser.error(f"Invalid prior report: {exc}")
+        report = {**metadata, "parent_sha256": parent,
+                  **evaluate(selected, mode=mode, repeats=args.repeat, previous=previous)}
         paths = write_report(report, output, selected)
         summary = {key: value for key, value in report.items() if key not in {"results", "fixture_sha256"}}
         summary["files"] = [str(path) for path in paths]
         print(json.dumps(summary, indent=2))
-        raise SystemExit(0 if report["attempted"] == report["planned"] and report["passed"] == report["planned"] else 1)
+        raise SystemExit(0 if report["completed"] == report["planned"] and report["passed"] == report["planned"] else 1)
     rows = []
     for issue, account, action, citation in CASES[:limit]:
         try:

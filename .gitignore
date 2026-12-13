@@ -28,3 +28,5 @@ docs/relay-agent-preview.png
 
 .vercel/
 Claude outputs/
+node_modules/
+.previous/

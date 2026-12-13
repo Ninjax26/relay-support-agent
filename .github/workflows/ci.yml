@@ -4,7 +4,17 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -12,7 +22,15 @@ jobs:
           python-version: '3.12'
       - run: pip install ruff==0.16.9 -r requirements.txt
       - run: ruff check .
+      - uses: actions/checkout@v4
+        with:
+          ref: e4d997262de477a1dfdaecea0d2f5c60d8ff9479
+          path: .previous
+          persist-credentials: false
       - run: python -m unittest discover -s tests -v
+        env:
+          RELAY_PREVIOUS_SOURCE: .previous
+          RELAY_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
       - run: python evals.py
       - run: python evals.py --validate
       - run: python scripts/benchmark_injection.py --summary
@@ -22,6 +40,12 @@ jobs:
       - run: python scripts/check_publish.py --tracked
 
   browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      RELAY_QA_BROWSER: ${{ matrix.browser }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -32,8 +56,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save --no-package-lock playwright@1.58.2
-      - run: npx playwright install --with-deps chromium
+      - run: npm install --no-save --no-package-lock playwright@1.58.2 axe-core@4.11.1
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Exercise signed-in review and navigation
         run: |
           python scripts/serve_qa.py &

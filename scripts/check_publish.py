@@ -25,7 +25,7 @@ PATTERNS = {
 
 def allowed(path):
     p = Path(path)
-    if path in ROOT_FILES or path in {".github/workflows/ci.yml", GOOGLE_BUTTON}:
+    if path in ROOT_FILES or path in {".github/workflows/ci.yml", ".github/workflows/recover.yml", GOOGLE_BUTTON}:
         return True
     if path in {"integrations/zendesk/manifest.json", "integrations/zendesk/assets/sidebar.html",
                 "integrations/zendesk/assets/sidebar.js", "integrations/zendesk/translations/en.json"}:

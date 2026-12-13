@@ -112,7 +112,7 @@ class QueueMixin:
             restriction = "AND jobs.run_id=?" if only_run else ""
             params = (provider, provider, only_run) if only_run else (provider, provider)
             row = db.execute(f"""SELECT jobs.run_id,runs.payload FROM jobs JOIN runs ON runs.id=jobs.run_id
-            WHERE jobs.state='queued' AND (?='any' OR json_extract(runs.payload,'$.mode')='demo'
+            WHERE jobs.state='queued' AND (CAST(? AS TEXT)='any' OR json_extract(runs.payload,'$.mode')='demo'
             OR (json_extract(runs.payload,'$.mode')='live' AND json_extract(runs.payload,'$.provider')=?))
             {restriction} ORDER BY runs.created_at,runs.id LIMIT 1""", params).fetchone()
             if not row:

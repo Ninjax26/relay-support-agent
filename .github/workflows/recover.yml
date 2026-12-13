@@ -1,0 +1,27 @@
+name: Recover queued investigations
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+
+concurrency:
+  group: relay-recovery
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Authenticate and wake the Relay worker
+        env:
+          ENDPOINT: https://relay-support-desk-ruby.vercel.app/api/recovery
+        run: |
+          token=$(curl -fsS --max-time 15 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${ENDPOINT}" | jq -er .value)
+          echo "::add-mask::$token"
+          curl -fsS --max-time 305 -X POST -H "Authorization: Bearer $token" "$ENDPOINT" |
+            jq -e 'select(.status == "ok")'

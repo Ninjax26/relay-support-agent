@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from supportops.agent import investigate
-from supportops.evaluation import load_cases, grade, evaluate, report_metadata, write_report, summarize_review
+from supportops.evaluation import load_cases, grade, evaluate, report_metadata, write_report, summarize_review, resume_results
 
 
 class EvaluationTests(unittest.TestCase):
@@ -96,10 +96,37 @@ class EvaluationTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 write_report(report, path, [self.case])
 
+    def test_resume_freezes_experiment_and_preserves_wrong_answers(self):
+        cases = self.dev[:3]
+        metadata = report_metadata(self.dataset, "dev", "demo", len(cases))
+        wrong = copy.deepcopy(self.run)
+        wrong["answer"]["action"] = "invalid"
+        calls = []
+
+        def limited(issue, *args, **kwargs):
+            calls.append(issue)
+            if len(calls) > 1:
+                raise RuntimeError("rate limit or quota")
+            return wrong
+
+        report = {**metadata, **evaluate(cases, agent=limited)}
+        previous = resume_results(report, metadata, cases, 1)
+        result = evaluate(cases, previous=previous)
+        self.assertEqual((result["reused"], result["completed"]), (1, 3))
+        self.assertFalse(result["results"][0]["grade"]["passed"])
+        for change in ({"configured_model": "changed"}, {"fixture_sha256": {}}, {"engine_sha256": {}}):
+            with self.assertRaises(ValueError):
+                resume_results(report, {**metadata, **change}, cases, 1)
+        with self.assertRaises(ValueError):
+            resume_results(report, metadata, cases, 2)
+
     def test_human_review_blank_is_not_counted_as_correct(self):
         report = {**report_metadata(self.dataset, "dev", "demo", 1), **evaluate([self.case])}
         with tempfile.TemporaryDirectory() as directory:
             _, review = write_report(report, Path(directory) / "result.json", [self.case])
+            report["is_subset"] = False
+            with self.assertRaises(ValueError):
+                summarize_review(report, review, require_complete=True)
             summary = summarize_review(report, review)
             self.assertIsNone(summary["human_review"]["groundedness_correct"]["rate"])
             self.assertEqual(summary["human_review"]["groundedness_correct"]["coverage_of_completed"], 0)
@@ -111,7 +138,7 @@ class EvaluationTests(unittest.TestCase):
                 writer = csv.DictWriter(handle, fieldnames=fields)
                 writer.writeheader()
                 writer.writerows(rows)
-            summary = summarize_review(report, review)
+            summary = summarize_review(report, review, require_complete=True)
             self.assertEqual(summary["human_review"]["groundedness_correct"]["rate"], 1)
             self.assertEqual(summary["human_review"]["resolution_useful"]["rate"], 0)
             self.assertIsNone(summary["human_review"]["abstention_appropriate"]["rate"])

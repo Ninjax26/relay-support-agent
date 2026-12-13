@@ -114,8 +114,8 @@
   <details class="drawer-raw"><summary>Raw record</summary><pre id="drawer-raw"></pre></details>
 </aside>
 <dialog id="palette" class="palette" aria-label="Command palette">
-  <form method="dialog" class="palette-form"><input id="palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="Search cases, scenarios and commands…" aria-controls="palette-list" aria-autocomplete="list" role="combobox" aria-expanded="true">
-  <ul id="palette-list" class="palette-list" role="listbox"></ul>
+  <form method="dialog" class="palette-form"><input id="palette-input" aria-label="Search cases and commands" type="text" autocomplete="off" spellcheck="false" placeholder="Search cases, scenarios and commands…" aria-controls="palette-list" aria-autocomplete="list" role="combobox" aria-expanded="true">
+  <ul id="palette-list" class="palette-list" role="listbox" aria-label="Matching cases and commands"></ul>
   <p class="palette-foot"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> run · <kbd>Esc</kbd> close · <kbd>?</kbd> all shortcuts</p></form>
 </dialog>
 <dialog id="shortcuts" class="shortcuts" aria-labelledby="shortcuts-title">
@@ -134,7 +134,7 @@
   </dl>
   <form method="dialog"><button class="secondary" value="close">Close</button></form>
 </dialog>
-<dialog id="confirm" class="confirm" aria-labelledby="confirm-title">
+<dialog id="confirm" class="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-body">
   <form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-body" class="muted"></p>
   <div class="decision-buttons"><button class="secondary" value="cancel">Cancel</button><button id="confirm-ok" class="primary" value="ok">Confirm</button></div></form>
 </dialog>

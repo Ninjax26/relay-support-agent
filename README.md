@@ -61,7 +61,7 @@ Open **Workspace policies** to upload a UTF-8 text or Markdown file or paste a p
 
 Relay snapshots the selected policy library when a run is queued. Removing a policy affects future runs. Saved traces, retries, and resumed runs retain the original evidence.
 
-The browser starts processing the queued run and polls for saved progress. Reopening a queued run from history starts processing again if an earlier browser request ended before claiming it. Review decisions and help-desk receipts are saved with the case.
+The browser starts processing each queued run and polls for saved progress. Reopening a case can restart a pending request. On the public deployment a [scheduled worker](docs/SCALING.md#hosted-recovery) also checks for queued investigations and approved deliveries twice an hour, even when the browser is closed. Review decisions and help-desk receipts are saved with the case.
 
 ## Live AI mode
 
@@ -151,9 +151,15 @@ The loop permits **16 tool calls**, checks a **180-second** wall-clock budget be
 ruff check .
 python3 -m unittest discover -s tests -v
 python3 scripts/benchmark_injection.py
-# Browser regressions (needs Node + Playwright): start the disposable server, then run the checks
+# Browser and accessibility checks
+npm install --no-save --no-package-lock playwright@1.58.2 axe-core@4.11.1
+npx playwright install chromium firefox webkit
 python3 scripts/serve_qa.py &
-node tests/browser_regressions.cjs
+qa_pid=$!
+for engine in chromium firefox webkit; do
+  RELAY_QA_BROWSER=$engine node tests/browser_regressions.cjs
+done
+kill "$qa_pid"
 python3 evals.py
 python3 scripts/check_publish.py
 python3 scripts/benchmark_jobs.py --jobs 50 --workers 4

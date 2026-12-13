@@ -12,9 +12,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", help="Original quality report JSON")
     parser.add_argument("review", help="Annotated human-review CSV")
+    parser.add_argument("--require-complete", action="store_true", help="Require judgments for the entire split")
     args = parser.parse_args()
     try:
         report = json.loads(Path(args.report).read_text())
-        print(json.dumps(summarize_review(report, args.review), indent=2))
+        print(json.dumps(summarize_review(report, args.review, args.require_complete), indent=2))
     except (ValueError, KeyError, OSError) as exc:
         parser.error(str(exc))

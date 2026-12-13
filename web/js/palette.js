@@ -87,11 +87,14 @@ function draw() {
   items.forEach((item, index) => {
     if (item.group !== group) {
       group = item.group;
-      list.append(element('li', group, 'palette-group'));
+      const header = element('li', group, 'palette-group');
+      header.setAttribute('aria-hidden', 'true');
+      list.append(header);
     }
     const option = element('li', undefined, 'palette-item' + (index === active ? ' active' : ''));
     option.id = 'palette-option-' + index;
     option.setAttribute('role', 'option');
+    option.setAttribute('aria-label', group + ': ' + item.label);
     option.setAttribute('aria-selected', String(index === active));
     option.append(element('span', item.label, 'palette-text'));
     if (item.hint) option.append(element('span', item.hint, 'palette-hint-text'));
@@ -100,8 +103,15 @@ function draw() {
     option.onclick = () => runItem(index);
     list.append(option);
   });
-  if (!items.length) list.append(element('li', 'No matching cases or commands', 'palette-empty'));
-  $('palette-input').setAttribute('aria-activedescendant', items.length ? 'palette-option-' + active : '');
+  if (items.length) {
+    $('palette-input').setAttribute('aria-activedescendant', 'palette-option-' + active);
+  } else {
+    $('palette-input').removeAttribute('aria-activedescendant');
+    const empty = element('li', 'No matching cases or commands', 'palette-empty');
+    empty.setAttribute('role', 'option');
+    empty.setAttribute('aria-disabled', 'true');
+    list.append(empty);
+  }
   list.querySelector('.active')?.scrollIntoView({block: 'nearest'});
 }
 

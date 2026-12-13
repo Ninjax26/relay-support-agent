@@ -72,15 +72,19 @@ class Retriever:
         self.corpus_sha256 = corpus_hash(self.docs)
         self.corpus = [tokens(d["title"] + " " + d["text"]) for d in self.docs]
         self.average = max(1, sum(map(len, self.corpus)) / len(self.corpus))
+        self.counts = [Counter(words) for words in self.corpus]
+        frequencies = Counter(term for counts in self.counts for term in counts)
+        self.idf = {term: math.log(1 + (len(self.corpus) - df + 0.5) / (df + 0.5))
+                    for term, df in frequencies.items()}
         self.embedding_failure = None
 
     def bm25(self, query):
         results = []
-        for doc, words in zip(self.docs, self.corpus):
-            counts, score = Counter(words), 0.0
-            for term in set(tokens(query)):
-                df = sum(term in item for item in self.corpus)
-                idf = math.log(1 + (len(self.corpus) - df + 0.5) / (df + 0.5))
+        terms = sorted(set(tokens(query)) & self.idf.keys())
+        for doc, words, counts in zip(self.docs, self.corpus, self.counts):
+            score = 0.0
+            for term in terms:
+                idf = self.idf[term]
                 tf = counts[term]
                 score += idf * tf * 2.5 / (tf + 1.5 * (0.25 + 0.75 * len(words) / self.average))
             if score > 0:

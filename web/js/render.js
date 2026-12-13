@@ -117,7 +117,7 @@ export function render(run) {
     chip.type = 'button';
     chip.append(element('span', badge, 'source-type source-' + kind), element('span', sourceTitle(doc), 'chip-title'), element('span', '↗', 'chip-open'));
     chip.setAttribute('aria-haspopup', 'dialog');
-    chip.onclick = () => openEvidence(doc, run);
+    chip.onclick = () => openEvidence(doc, run, chip);
     citations.append(chip);
     shown.set(doc.id, doc);
     if (doc.text && cited.has(doc.id)) policies.push(doc);
@@ -127,7 +127,7 @@ export function render(run) {
     const link = element('a', label || sourceTitle(doc), 'evidence-link');
     link.href = '#';
     link.setAttribute('aria-haspopup', 'dialog');
-    link.onclick = event => { event.preventDefault(); openEvidence(doc, run); };
+    link.onclick = event => { event.preventDefault(); openEvidence(doc, run, link); };
     target.append(link);
   }
   if (run.answer) {

@@ -86,7 +86,7 @@ class JobRunner:
             self.active_owners.add(owner)
         attempt_stop = threading.Event()
         heartbeat = None
-        if only_run:
+        if only_run or concurrency_limit is not None:
             heartbeat = threading.Thread(target=self.heartbeat_attempt, args=(owner, attempt_stop), daemon=True)
             heartbeat.start()
         try:

@@ -1,22 +1,33 @@
 // Browser regression checks for the 2026-12-03 bug audit (R01–R03, R05–R08, R10–R13).
 // Start `python3 scripts/serve_qa.py` first, then run `node tests/browser_regressions.cjs`.
-const { chromium } = require(process.env.RELAY_QA_PLAYWRIGHT || 'playwright');
+const engines = require(process.env.RELAY_QA_PLAYWRIGHT || 'playwright');
 const assert = require('node:assert/strict');
 const base = process.env.RELAY_QA_BASE || 'http://127.0.0.1:18429';
 const results = [];
 const check = (name, fn) => results.push([name, fn]);
 
 (async () => {
-  const browser = await chromium.launch({headless: true});
+  const engine = process.env.RELAY_QA_BROWSER || 'chromium';
+  const browser = await engines[engine].launch({headless: true, channel: process.env.RELAY_QA_CHANNEL});
   const ctx = await browser.newContext({viewport: {width: 1280, height: 900}, colorScheme: 'dark'});
   await ctx.route('**/*', r => new URL(r.request().url()).origin === new URL(base).origin ? r.continue() : r.abort());
+  await ctx.addInitScript({path: require.resolve('axe-core/axe.min.js')});
   const p = await ctx.newPage();
   p.setDefaultTimeout(8000);
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
   const wait = (fn, arg) => p.waitForFunction(fn, arg, {timeout: 8000});
   const status = id => p.evaluate(async id => (await (await fetch('/api/runs/' + id)).json()).status, id);
+  async function accessible() {
+    const problems = await p.evaluate(async () => {
+      const audit = await window.axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa']}});
+      return audit.violations.map(v => [v.id, v.nodes.slice(0, 5).map(n => n.target.join(' '))]);
+    });
+    if (problems.length) throw new Error(JSON.stringify(problems));
+  }
   await p.goto(base);
+  await p.locator('#auth-toggle').waitFor();
+  await accessible();
   await p.locator('#auth-toggle').click();
   await p.locator('#username').fill('qa' + Date.now());
   await p.locator('#password').fill('temporary review password');
@@ -115,6 +126,11 @@ const check = (name, fn) => results.push([name, fn]);
       assert.equal(await status(queued), 'cancelled');
       assert.match(await p.locator('#run-context').innerText(), /503/);
       assert.equal(await p.locator('#result-state').innerText(), 'Needs review');
+      await open(queued);
+      await wait(() => document.querySelector('#result-state').textContent === 'Cancelled');
+      assert.match(await p.locator('#answer').innerText(), /cancelled/i);
+      assert.doesNotMatch(await p.locator('#answer').innerText(), /will appear/i);
+      await open(outage);
     } finally {
       release();
       await p.unroute(processPath);
@@ -185,6 +201,32 @@ const check = (name, fn) => results.push([name, fn]);
     assert.deepEqual(stats, [{added: 0, removed: 0, approximate: false}, {added: 1, removed: 1, approximate: false}]);
   });
 
+  check('Mobile reflow and keyboard command navigation', async () => {
+    try {
+      for (const width of [320, 390, 768, 1280]) {
+        await p.setViewportSize({width, height: 800});
+        const overflow = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        assert.ok(overflow <= 1, 'Overflow at ' + width + 'px by ' + overflow + 'px');
+      }
+      await accessible();
+      await p.locator('#palette-open').focus();
+      await p.keyboard.press('Enter');
+      const input = p.getByRole('combobox', {name: 'Search cases and commands'});
+      await input.waitFor();
+      await p.keyboard.press('ArrowDown');
+      assert.equal(await input.getAttribute('aria-activedescendant'), await p.locator('#palette-list').getByRole('option', {selected:true}).getAttribute('id'));
+      await accessible();
+      await input.fill('no matching commands 987654321');
+      assert.equal(await input.getAttribute('aria-activedescendant'), null);
+      await p.keyboard.press('Escape');
+      await wait(() => !document.querySelector('#palette').open);
+      assert.equal(await p.evaluate(() => document.activeElement.id), 'palette-open');
+    } finally {
+      await p.setViewportSize({width:1280, height:900});
+      await p.evaluate(() => document.querySelector('#palette').close());
+    }
+  });
+
   check('R13 theme follows the toggle when storage writes fail', async () => {
     await p.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
     await p.locator('#theme-toggle').click();
@@ -208,4 +250,4 @@ const check = (name, fn) => results.push([name, fn]);
   await browser.close();
   console.log(`${results.length - failed}/${results.length} browser regression checks passed`);
   process.exitCode = failed ? 1 : 0;
-})().catch(error => { console.error(error); process.exitCode = 1; });
+})().catch(error => { console.error(error); process.exit(1); });

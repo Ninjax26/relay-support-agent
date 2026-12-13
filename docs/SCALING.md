@@ -1,6 +1,6 @@
 # Persistent background investigations
 
-Relay now submits work to a SQLite-backed queue and returns HTTP 202 immediately. Configurable workers investigate in the background. Browser progress polling does not keep the submission request open, and the most recently selected run is restored after a page reload.
+The local server submits work to a SQLite-backed queue and returns HTTP 202 immediately. Configurable workers investigate in the background. Browser progress polling does not keep the submission request open, and the most recently selected run is restored after a page reload.
 
 ## Run locally
 
@@ -68,3 +68,13 @@ This improves concurrency on a local machine. It does not turn the standard-libr
 ### Resume a live conversation
 
 `POST /api/runs/{id}/resume` with a stable `request_id` requeues compatible failed/interrupted live work on its existing ID. Original tool/model-request/time budgets apply, and every worker claim has a distinct lease owner. Private conversation state and public progress commit atomically; only public progress is returned by the API. See [recovery](RECOVERY.md) for compatibility, privacy and ambiguous in-flight behavior.
+
+## Hosted recovery
+
+The hosted Flask service uses PostgreSQL. The browser requests immediate processing and allows small process requests to finish during navigation. As a fallback, GitHub Actions requests a recovery pass at minutes 13 and 43 UTC each hour. GitHub can delay or skip scheduled jobs, so this interval is a target. The workflow uses a short-lived OIDC token with the production endpoint as its audience. Set `RELAY_RECOVERY_REPOSITORY_ID` to the numeric GitHub repository ID and configure the production origin. The server also checks the workflow path and main branch. Other deployments must change the pinned workflow identity and URL before enabling the worker.
+
+Each pass attempts up to 12 due deliveries and 12 queued investigations. It stops claiming new deliveries after 30 seconds and new investigations after 35 seconds. An active job may take longer. Interactive and scheduled requests share lease and concurrency limits. An expired investigation becomes interrupted and requires explicit recovery. Delivery retries require prior approval and reuse the receipt key. No review decision is made by the scheduler.
+
+Manual workflow runs exercise a single synthetic investigation and its sandbox delivery in temporary SQLite storage. The reported duration measures processing only. It excludes scheduler latency and never uses customer cases or live models.
+
+CI exercises Unicode search, ownership, competing claims, lease expiry and delivery retries on SQLite and PostgreSQL 18. Set `RELAY_TEST_DATABASE_URL` only to a disposable PostgreSQL instance. Each test creates and removes its own schema. Set `RELAY_PREVIOUS_SOURCE` to a trusted prior checkout to test reopening an older SQLite store. CI pins the previous public revision. PostgreSQL 18 supports Unicode case folding with the built-in `pg_unicode_fast` collation. Earlier PostgreSQL versions use normalized lowercase and can differ on characters such as ß.

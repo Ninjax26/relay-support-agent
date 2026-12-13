@@ -25,7 +25,7 @@ export const scenarios = {
   export: ['acct_basic', 'My data export failed. Is there an incident, or is my plan missing access?']
 };
 export async function api(path, body) {
-  const response = await fetch(path, body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const response = await fetch(path, body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, keepalive:path.endsWith('/process'), body:JSON.stringify(body)});
   const result = await response.json();
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith('/api/session/') && !$('app').hidden) location.reload();

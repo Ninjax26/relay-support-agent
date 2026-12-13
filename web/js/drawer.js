@@ -31,8 +31,8 @@ function facts(doc) {
   return list.childElementCount ? list : null;
 }
 
-export function openEvidence(doc, run, highlight) {
-  returnFocus = document.activeElement;
+export function openEvidence(doc, run, trigger, highlight) {
+  returnFocus = trigger || document.activeElement;
   const [kind, badge, label] = sourceKind(doc);
   $('drawer-kind').replaceChildren(element('span', badge, 'source-type source-' + kind), document.createTextNode(' ' + label));
   $('drawer-title').textContent = sourceTitle(doc);
@@ -62,7 +62,7 @@ export function openEvidence(doc, run, highlight) {
   $('drawer').hidden = false;
   $('drawer-backdrop').hidden = false;
   setBackgroundInert(true);
-  requestAnimationFrame(() => document.body.classList.add('drawer-open'));
+  requestAnimationFrame(() => { if (!$('drawer').hidden) document.body.classList.add('drawer-open'); });
   $('drawer').focus();
 }
 

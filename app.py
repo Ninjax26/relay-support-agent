@@ -10,6 +10,7 @@ from supportops.api import ROUTES, RelayAPI, Request, Headers
 from supportops.auth import Accounts
 from supportops.google_login import GoogleLogin
 from supportops.jobs import JobRunner
+from supportops.recovery import recover, recovery_event, probe_recovery
 from supportops.store import Store
 from supportops.deliveries import DeliveryRunner
 from supportops.ticket_sandbox import HostedSandboxConnector
@@ -65,6 +66,18 @@ def create_app(runtime_factory=hosted_runtime):
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 20_000
     app.url_map.converters["run_id"] = RunIdConverter
+
+    @app.post("/api/recovery")
+    def wake_worker():
+        project = os.getenv("VERCEL_PROJECT_PRODUCTION_URL")
+        origin = os.getenv("RELAY_PUBLIC_ORIGIN") or (f"https://{project}" if project else "")
+        event = recovery_event(request.headers.get("Authorization", ""), origin)
+        if event == "workflow_dispatch":
+            return probe_recovery()
+        if event != "schedule":
+            return {"error": "Unauthorized"}, 401
+        recover(runtime_factory())
+        return {"status": "ok"}
 
     def serve(route):
         try:

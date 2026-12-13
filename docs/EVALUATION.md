@@ -97,3 +97,14 @@ Add a groundedness judgment and measured review time in seconds to each reviewed
 For a timed manual-versus-assisted routing trial, use `python3 scripts/reviewer_trial.py --report reports/pilot/live.json --group A --output reports/reviewer-a.jsonl`. Give a different reviewer group B with a fresh output path. Each reviewer sees each case once. Both groups receive the same evidence and reverse which cases include Relay’s recommendation. Time stops when the reviewer chooses a route. Use `--summarize reports/reviewer-a.jsonl reports/reviewer-b.jsonl` to report time and correct decisions per condition. This exercise covers completed answers only. Report model failures separately. The scripted baseline report also works for a practice trial.
 
 When quota returns after a partial run, use the same directory, engine, model and retrieval configuration with `--continue-live`. Each continuation saves a new batch and skips every previously attempted case, including failures. The summary pairs the combined attempts against the same baseline and lists human review counts per batch.
+
+## Continuing a frozen run
+
+After a quota interruption, keep the original JSON and run the same command with a new output path. The evaluator checks the dataset, fixtures, implementation, prompt, provider, model, timeout, retrieval settings, split and repetition count. Completed answers are reused even when they failed automatic checks. The new report records the parent file hash. Its usage totals cover the retained attempts. Include failed attempts from earlier reports separately when estimating total usage.
+
+```sh
+python3 evals.py --suite quality --live --provider gemini --split test --resume-from reports/live-test.json --output reports/continued.json
+python3 scripts/review_quality.py reports/continued.json reports/continued.review.csv --require-complete
+```
+
+Annotate the final CSV after the full run. Earlier files stay unchanged. Compare each answer with the cited records and the issue. Mark groundedness and usefulness yes or no, and mark abstention yes, no or na. The complete-review check rejects partial runs, blank ratings, changed answers, mismatched citations and altered evidence. It cannot verify a reviewer's judgment.

@@ -1,6 +1,7 @@
 """Run history pages, ownership checks and live-usage accounting."""
 import json
 import time
+import unicodedata
 
 from .base import QueueFull, fold
 
@@ -37,16 +38,22 @@ class HistoryMixin:
                 filters.append("json_extract(runs.payload,'$.status')=?")
                 params.append(status)
             if query.strip():
-                needle = fold(query.strip()) if not self.postgres else query.strip().lower()
+                # Fold both sides consistently, including decomposed accents.
+                needle = fold(query.strip())
                 if self.postgres:
-                    matches_invoice = """
+                    if db.connection.info.server_version >= 180000:
+                        expression = 'casefold(normalize({}, NFKC) COLLATE "pg_unicode_fast")'
+                    else:
+                        expression = 'lower(normalize({}, NFKC))'
+                        needle = unicodedata.normalize("NFKC", query.strip()).lower()
+                    contains = "strpos"
+                    matches_invoice = f"""
                         EXISTS (SELECT 1
                             FROM jsonb_array_elements(COALESCE(runs.payload::jsonb->'evidence', '[]'::jsonb)) AS e(record)
                             WHERE record->>'id'='ACCOUNT' AND (
-                                strpos(lower(record->>'invoice'), ?) > 0 OR EXISTS (
+                                strpos({expression.format("record->>'invoice'")}, ?) > 0 OR EXISTS (
                                     SELECT 1 FROM jsonb_array_elements(COALESCE(record->'payments', '[]'::jsonb)) AS p(payment)
-                                    WHERE strpos(lower(payment->>'invoice'), ?) > 0)))"""
-                    contains, lower = "strpos", "lower"
+                                    WHERE strpos({expression.format("payment->>'invoice'")}, ?) > 0)))"""
                 else:
                     matches_invoice = """
                         EXISTS (SELECT 1 FROM json_each(runs.payload, '$.evidence') AS e
@@ -54,11 +61,10 @@ class HistoryMixin:
                                 instr(relay_fold(json_extract(e.value,'$.invoice')), ?) > 0 OR EXISTS (
                                     SELECT 1 FROM json_each(e.value,'$.payments') AS p
                                     WHERE instr(relay_fold(json_extract(p.value,'$.invoice')), ?) > 0)))"""
-                    contains, lower = "instr", "relay_fold"
-                filters.append(f"""(
-                    {contains}({lower}(json_extract(runs.payload,'$.message')), ?) > 0 OR
-                    {contains}({lower}(json_extract(runs.payload,'$.invoice_snapshot.invoice')), ?) > 0 OR
-                    {matches_invoice})""")
+                    contains, expression = "instr", "relay_fold({})"
+                message = expression.format("json_extract(runs.payload,'$.message')")
+                invoice = expression.format("json_extract(runs.payload,'$.invoice_snapshot.invoice')")
+                filters.append(f"({contains}({message}, ?) > 0 OR {contains}({invoice}, ?) > 0 OR {matches_invoice})")
                 params.extend([needle] * 4)
             where = "WHERE " + " AND ".join(filters) if filters else ""
             rows = db.execute(

@@ -8,7 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from supportops.embeddings import GeminiEmbedder, EmbeddingError, normalize_vectors
 from supportops.retrieval import Retriever, DocumentCache, reciprocal_rank_fusion
-from supportops.tools import Tools
+from supportops.tools import Tools, ROOT
+from supportops.retrieval_eval import evaluate_retrieval, load_retrieval_cases
 
 DOCS = [
     {"id": "A", "title": "Invoice", "text": "duplicate payment ledger"},
@@ -33,6 +34,13 @@ class VectorFixture:
 
 
 class RetrievalTests(unittest.TestCase):
+    def test_playbook_search_on_development_queries(self):
+        _, cases = load_retrieval_cases("dev")
+        docs = json.loads((ROOT / "data/knowledge.json").read_text())
+        result = evaluate_retrieval(cases, Retriever(docs))
+        self.assertEqual(result["recall_at_k"], 1)
+        self.assertGreaterEqual(result["mrr_at_k"], 0.85)
+
     def test_bm25_ranking_and_no_match_stay_offline(self):
         engine = Retriever(DOCS)
         hits, meta = engine.search("payment ledger")
