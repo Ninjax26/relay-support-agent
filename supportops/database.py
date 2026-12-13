@@ -14,6 +14,9 @@ class PostgresConnection:
             return None
         sql = statement.replace("json_extract(runs.payload,'$.mode')", "(runs.payload::jsonb->>'mode')")
         sql = sql.replace("json_extract(runs.payload,'$.provider')", "(runs.payload::jsonb->>'provider')")
+        sql = sql.replace("json_extract(runs.payload,'$.status')", "(runs.payload::jsonb->>'status')")
+        sql = sql.replace("json_extract(runs.payload,'$.message')", "(runs.payload::jsonb->>'message')")
+        sql = sql.replace("json_extract(runs.payload,'$.invoice_snapshot.invoice')", "(runs.payload::jsonb #>> '{invoice_snapshot,invoice}')")
         sql = sql.replace("ORDER BY rowid LIMIT 1", "ORDER BY updated_at,ticket_id LIMIT 1")
         sql = sql.replace(" REAL", " DOUBLE PRECISION")
         return self.connection.execute(sql.replace("?", "%s"), values)

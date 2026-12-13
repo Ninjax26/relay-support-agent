@@ -1,0 +1,1 @@
+{"app":{"name":"Relay investigation","short_description":"Open this ticket in Relay.","long_description":"Send a sandbox ticket to the Relay investigation workspace for human review.","installation_instructions":"Configure the matching pilot workspace and Zendesk credentials in Relay."}}

@@ -1,0 +1,211 @@
+// Browser regression checks for the 2026-12-03 bug audit (R01–R03, R05–R08, R10–R13).
+// Start `python3 scripts/serve_qa.py` first, then run `node tests/browser_regressions.cjs`.
+const { chromium } = require(process.env.RELAY_QA_PLAYWRIGHT || 'playwright');
+const assert = require('node:assert/strict');
+const base = process.env.RELAY_QA_BASE || 'http://127.0.0.1:18429';
+const results = [];
+const check = (name, fn) => results.push([name, fn]);
+
+(async () => {
+  const browser = await chromium.launch({headless: true});
+  const ctx = await browser.newContext({viewport: {width: 1280, height: 900}, colorScheme: 'dark'});
+  await ctx.route('**/*', r => new URL(r.request().url()).origin === new URL(base).origin ? r.continue() : r.abort());
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(8000);
+  const errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  const wait = (fn, arg) => p.waitForFunction(fn, arg, {timeout: 8000});
+  const status = id => p.evaluate(async id => (await (await fetch('/api/runs/' + id)).json()).status, id);
+  await p.goto(base);
+  await p.locator('#auth-toggle').click();
+  await p.locator('#username').fill('qa' + Date.now());
+  await p.locator('#password').fill('temporary review password');
+  await p.locator('#auth-submit').click();
+  await p.locator('#app').waitFor();
+  async function make(key) {
+    await p.locator(`[data-scenario="${key}"]`).click();
+    const msg = await p.locator('#message').inputValue();
+    await p.locator('#run').click();
+    await wait(m => document.querySelector('#run-context').textContent.includes(m) && document.querySelector('#result-state').textContent === 'Needs review', msg);
+    return p.locator('#history button.selected').getAttribute('data-run');
+  }
+  const open = async id => {
+    await p.locator(`button[data-run="${id}"]`).click();
+    await wait(id => document.querySelector('#history button.selected')?.dataset.run === id, id);
+  };
+
+  const outage = await make('outage'), locked = await make('login'), billing = await make('billing');
+
+  check('R01 confirmation cannot be redirected to another case', async () => {
+    await open(locked);
+    await p.locator('#result-state').click();
+    await p.keyboard.press('a');
+    await p.locator('#confirm[open]').waitFor();
+    assert.match(await p.locator('#confirm-body').innerText(), /locked/);
+    await p.keyboard.press('Control+k');
+    assert.equal(await p.locator('#palette').evaluate(d => d.open), false, 'palette must not open over a confirmation');
+    // Force navigation underneath the prompt (as a background update could): the prompt must close.
+    await p.evaluate(id => document.querySelector(`button[data-run="${id}"]`).click(), outage);
+    await wait(() => !document.querySelector('#confirm').open);
+    await p.waitForTimeout(500);
+    assert.equal(await status(locked), 'awaiting_approval');
+    assert.equal(await status(outage), 'awaiting_approval');
+  });
+
+  check('R01 server rejects a decision for a stale case version', async () => {
+    const res = await p.evaluate(async id => {
+      const run = await (await fetch('/api/runs/' + id)).json();
+      const r = await fetch(`/api/runs/${id}/decision`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({decision: 'approve', expected_version: run.version - 1})});
+      return {code: r.status, error: (await r.json()).error};
+    }, outage);
+    assert.equal(res.code, 400);
+    assert.match(res.error, /changed after you opened it/);
+    assert.equal(await status(outage), 'awaiting_approval');
+  });
+
+  check('R01 confirmed approval applies only to the case in the prompt', async () => {
+    await open(locked);
+    await p.locator('#result-state').click();
+    await p.keyboard.press('a');
+    await p.locator('#confirm-ok').click();
+    await wait(() => document.querySelector('#result-state').textContent === 'Approved');
+    assert.equal(await status(locked), 'approved');
+    assert.equal(await status(outage), 'awaiting_approval');
+  });
+
+  check('R02 a late save does not take the reviewer back', async () => {
+    await open(billing);
+    let release, begun;
+    const gate = new Promise(r => release = r), started = new Promise(r => begun = r);
+    await p.route('**/decision', async r => { begun(); await gate; await r.continue(); });
+    await p.locator('#approve').click();
+    await started;
+    await open(outage);
+    release();
+    await wait(id => document.querySelector(`button[data-run="${id}"] .pill`)?.textContent === 'Approved', billing);
+    await p.waitForTimeout(400);
+    assert.match(await p.locator('#run-context').innerText(), /503/);
+    assert.equal(await p.locator('#result-state').innerText(), 'Needs review');
+    assert.equal(await status(billing), 'approved');
+    await p.unroute('**/decision');
+  });
+
+  check('A late cancellation refreshes the queue without changing the selected case', async () => {
+    let release, started;
+    const gate = new Promise(resolve => { release = resolve; });
+    const cancelling = new Promise(resolve => { started = resolve; });
+    const queued = await p.evaluate(async () => {
+      const response = await fetch('/api/runs', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({message: 'Waiting for cancellation'})});
+      return (await response.json()).id;
+    });
+    const processPath = `**/runs/${queued}/process`;
+    const cancelPath = `**/runs/${queued}/cancel`;
+    await p.route(processPath, route => route.abort());
+    await p.route(cancelPath, async route => { started(); await gate; await route.continue(); });
+    try {
+      await p.locator('#refresh').click();
+      await open(queued);
+      await p.locator('#cancel-run').click();
+      await cancelling;
+      await open(outage);
+      release();
+      await wait(id => document.querySelector(`button[data-run="${id}"] .pill`)?.textContent === 'Cancelled', queued);
+      assert.equal(await status(queued), 'cancelled');
+      assert.match(await p.locator('#run-context').innerText(), /503/);
+      assert.equal(await p.locator('#result-state').innerText(), 'Needs review');
+    } finally {
+      release();
+      await p.unroute(processPath);
+      await p.unroute(cancelPath);
+    }
+  });
+
+  check('R05 reverse tab stays inside the evidence drawer', async () => {
+    await open(outage);
+    await p.locator('.evidence-chip').first().click();
+    await p.keyboard.press('Shift+Tab');
+    assert.ok(await p.evaluate(() => document.querySelector('#drawer').contains(document.activeElement)));
+    await p.keyboard.press('Tab');
+    assert.ok(await p.evaluate(() => document.querySelector('#drawer').contains(document.activeElement)));
+  });
+
+  check('R06 background shortcuts are suspended while the drawer is open', async () => {
+    await p.keyboard.press('n');
+    assert.equal(await p.locator('#drawer').isHidden(), false);
+    assert.ok(await p.evaluate(() => document.querySelector('#drawer').contains(document.activeElement)));
+    await p.keyboard.press('Escape');
+    assert.ok(await p.evaluate(() => document.activeElement.classList.contains('evidence-chip')));
+  });
+
+  check('R07/R08 approved heading and report keep account facts', async () => {
+    await open(locked);
+    assert.equal(await p.locator('#reply-heading').innerText(), 'Approved reply');
+    const file = p.waitForEvent('download');
+    await p.locator('#download-report').click();
+    const md = require('node:fs').readFileSync(await (await file).path(), 'utf8');
+    assert.match(md, /plan: Business/);
+    assert.match(md, /locked: true/);
+  });
+
+  check('R10 policy upload accepts 3,000 code points of emoji', async () => {
+    await p.locator('#policy-library summary').first().click();
+    const text = '📦'.repeat(1600);
+    await p.locator('#policy-file').setInputFiles({name: 'symbols.txt', mimeType: 'text/plain', buffer: Buffer.from(text)});
+    await wait(() => document.querySelector('#policy-text').value.length > 0);
+    assert.equal(await p.locator('#policy-status').innerText(), '');
+    await p.locator('#policy-title').fill('Shipping symbols');
+    await p.locator('#save-policy').click();
+    await wait(() => /saved/i.test(document.querySelector('#policy-status').textContent));
+    const boundary = 'é'.repeat(1500) + '📦'.repeat(1500);
+    await p.locator('#policy-file').setInputFiles({name: 'limit.txt', mimeType: 'text/plain', buffer: Buffer.from(boundary)});
+    await wait(() => document.querySelector('#policy-count-chars').textContent.startsWith('3,000'));
+    assert.equal(await p.locator('#policy-status').innerText(), '');
+    await p.locator('#policy-file').setInputFiles({name: 'over.txt', mimeType: 'text/plain', buffer: Buffer.from(boundary + 'a')});
+    await wait(() => /3,001/.test(document.querySelector('#policy-status').textContent));
+  });
+
+  check('R11 accented search finds the exact word', async () => {
+    const found = await p.evaluate(async () => {
+      const run = await (await fetch('/api/runs', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({message: 'Étiquette de retour pour ma commande'})})).json();
+      const search = async q => (await (await fetch('/api/runs?q=' + encodeURIComponent(q))).json()).items.some(i => i.id === run.id);
+      return [await search('Étiquette'), await search('étiquette'), await search('tiquette')];
+    });
+    assert.deepEqual(found, [true, true, true]);
+  });
+
+  check('R12 long identical replies produce no phantom edits', async () => {
+    const stats = await p.evaluate(async () => {
+      const {wordDiff, diffStats} = await import('/js/diff.js');
+      const words = Array.from({length: 800}, (_, i) => 'w' + (i % 7)).join(' ');
+      return [diffStats(wordDiff(words, words)), diffStats(wordDiff(words, 'changed' + words.slice(2)))];
+    });
+    assert.deepEqual(stats, [{added: 0, removed: 0, approximate: false}, {added: 1, removed: 1, approximate: false}]);
+  });
+
+  check('R13 theme follows the toggle when storage writes fail', async () => {
+    await p.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
+    await p.locator('#theme-toggle').click();
+    const state = await p.evaluate(() => ({theme: document.documentElement.dataset.theme, toast: document.querySelector('#toasts').textContent}));
+    assert.equal(state.theme, 'light');
+    assert.match(state.toast, /Theme: light/);
+  });
+
+  check('R03 a case opens when storage is full', async () => {
+    await p.locator(`button[data-run="${outage}"]`).click();
+    await p.locator(`button[data-run="${billing}"]`).click();
+    await wait(() => document.querySelector('#run-context').textContent.includes('charged twice'));
+  });
+
+  let failed = 0;
+  for (const [name, fn] of results) {
+    try { await fn(); console.log('ok   ' + name); }
+    catch (error) { failed++; console.log('FAIL ' + name + '\n     ' + error.message.split('\n')[0]); }
+  }
+  if (errors.length) { failed++; console.log('FAIL page errors: ' + errors.join(' | ')); }
+  await browser.close();
+  console.log(`${results.length - failed}/${results.length} browser regression checks passed`);
+  process.exitCode = failed ? 1 : 0;
+})().catch(error => { console.error(error); process.exitCode = 1; });

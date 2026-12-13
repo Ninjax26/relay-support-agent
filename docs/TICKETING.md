@@ -2,6 +2,12 @@
 
 Relay can deliver approved review proposals over HTTP to an isolated local ticket service. This service has its own SQLite database, authenticated API, and persistent idempotency records. It is a test integration, not a Zendesk or Jira adapter.
 
+## Hosted sandbox
+
+The public app uses a hosted sandbox receiver with its own ticket table in PostgreSQL. After approval, the saved delivery job carries the proposed reply, rationale, citation IDs and excerpts of the cited records. The browser shows the sandbox ticket ID on the saved case.
+
+Approval and delivery commit separately. The hosted request makes the first delivery attempt, and an authorized browser poll can continue a pending or interrupted delivery. The owner can retry a failed delivery from the case. The sandbox returns the original ID when the same approved payload is received again. The HTTP integration below remains available for local development.
+
 ## Start the integrated workspace
 
 Stop the existing Relay process on port 8012, then run:
@@ -65,3 +71,15 @@ python3 -m unittest discover -s tests -q
 ```
 
 This is a local integration environment with a single delivery worker per Relay server. It does not establish production throughput, multi-user authentication, third-party API compatibility, or production exactly-once delivery. No payment, refund, account unlock, cancellation, or customer notification is executed. A real helpdesk adapter requires its sandbox account, scoped credentials, API-specific mapping and a separate validation pass.
+
+## Zendesk and workspace billing pilot
+
+The hosted app supports a single opt-in workspace. Sign in and expand **Workspace ID for pilot setup**. Set `RELAY_PILOT_WORKSPACE_ID` to that ID on the server. Other signed-in users continue to see the shared sample data.
+
+- For private billing investigations, set `RELAY_PILOT_STRIPE_KEY` to a restricted **sandbox** key with invoice and invoice-payment read access. Choose **My workspace · Stripe Sandbox invoice** and enter a positive USD sandbox invoice ID. Relay saves the normalized invoice evidence with the case so retries use the same facts. Sharing a workspace key gives that workspace access to invoices readable by that key.
+- For the help desk, set `RELAY_ZENDESK_SUBDOMAIN` to the sandbox subdomain only, `RELAY_ZENDESK_EMAIL` to the agent email, and `RELAY_ZENDESK_TOKEN` to an API token for the agent. Use secret environment storage. Redeploy after changing settings.
+- Open a synthetic ticket from the pilot sandbox, enter its number in Relay, select the matching invoice, then investigate. Relay imports the subject and first description. In live mode the model receives the issue and retrieved evidence. Verify the ticket and invoice pairing before approval.
+- Approval writes an internal note to the source ticket, using its current version to detect conflicting edits. The note includes the approved reply, route, reason and cited excerpts. A stable run tag on the same update lets Relay recognize a lost receipt on retry. Keep that tag on the ticket. The receipt is the source ticket number prefixed with ZD-. Rejection skips delivery.
+- To launch from the support queue, package `integrations/zendesk` with `(cd integrations/zendesk && zip -r ../../reports/relay-zendesk.zip manifest.json assets translations)` after creating the ignored reports directory. Install the ZIP as a private Zendesk Support app if your plan supports private apps. Entering a ticket number directly in Relay also works. The sidebar forwards the ticket number and subdomain. Relay checks the signed-in workspace and reads the ticket using its server-side credentials.
+
+Zendesk API references: [ticket updates](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/) and [sidebar context](https://developer.zendesk.com/api-reference/apps/apps-core-api/client_api/).

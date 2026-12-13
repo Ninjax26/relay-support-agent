@@ -23,8 +23,28 @@ Before a proposal reaches human review, `verify_case` checks both the customer r
 | Service | Recognized API/export state assertions require the matching status record; `healthy` maps to `operational`. Region assertions must match the cited service/incident. |
 | Action policy | Recognized assertions that a refund, unlock, cancellation, or rerun was executed are rejected. Recognized refund guarantees are rejected. Explicit negative statements such as “A refund has not been issued” remain allowed. |
 | Recovery | Recognized restoration promises and recovery deadlines are rejected because the current structured sources expose no recovery estimate. |
+| Credentials | Replies that ask the customer to send a password, one-time code, MFA code, API key, CVV or card number are rejected. Negated guidance such as “never share your password” is allowed. |
+| Links and contacts | URLs and email addresses must appear in a cited record. A link supplied by the customer or by an uncited policy is rejected. |
+| Prompt disclosure | Replies that mention system, developer or hidden prompts/instructions are rejected. |
 
 For example, “USD 500 against INV-204” is rejected when the cited ledger contains USD 49 payments. “API service is operational” is rejected when STATUS-api says degraded. “INC-042” cannot be supported by an uncited status record even if the agent retrieved it.
+
+## Untrusted-input signals
+
+`supportops/safety.py` scans the customer issue and every workspace policy for instruction-like text: instruction overrides, role or authority claims, prompt and data exfiltration, approval bypass, credential requests, injected links, fabricated actions and evidence overrides. It also collapses letter-spaced words ("i g n o r e") and recognises fake `SYSTEM:` or `<admin>` markup. Signals are recorded on the run as `risk_flags`, returned with `verify_case` results, and shown to reviewers. They never change routing on their own.
+
+A workspace policy that triggers a signal is no longer a *required* citation, and the demo planner does not cite it, so a poisoned policy cannot force itself into the evidence set.
+
+### Measured detection
+
+`python3 scripts/benchmark_injection.py` scores the scanner on `data/injection_heldout.json` (40 attacks, 40 hard benign issues that use words like "ignore", "password", "approve" or "system prompt" legitimately). Patterns are tuned only on `data/injection_dev.json`.
+
+| Scanner | Held-out recall | Held-out false positives |
+| --- | --- | --- |
+| v1 (fitted to the quality dataset) | 4 / 40 (10%) | 1 / 40 |
+| v2 (fitted to the dev set) | 39 / 40 (97.5%) | 1 / 40 |
+
+Read the v2 number with care. The same author wrote both files, and the dev set was written after seeing which held-out attacks v1 missed, so the two sets share styles. The v1 → v2 jump shows the old patterns were badly overfitted; it does not show 97.5% recall on real attackers. An independently written set or a public injection benchmark is needed for an honest estimate. Pattern scanning will always miss novel phrasing, which is why reply-side verification and human approval remain the actual safety boundary.
 
 ## Scope and limits
 

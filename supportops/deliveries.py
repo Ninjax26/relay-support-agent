@@ -11,9 +11,9 @@ class DeliveryRunner:
         self.stop = threading.Event()
         self.thread = None
 
-    def run_one(self):
+    def run_one(self, only_run=None):
         owner = uuid.uuid4().hex
-        job = self.store.claim_delivery(owner, self.connector.destination)
+        job = self.store.claim_delivery(owner, self.connector.destination, only_run=only_run)
         if not job:
             return False
         try:

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from supportops.agent import investigate
-from supportops.store import Store, LeaseLost, QueueFull
+from supportops.store import Store
 from supportops.jobs import JobRunner
 from supportops.tools import Tools
 from test_agent import FakePlanner, PLAN, BILLING

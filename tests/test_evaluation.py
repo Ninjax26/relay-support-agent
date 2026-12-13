@@ -16,11 +16,11 @@ class EvaluationTests(unittest.TestCase):
 
     def test_split_integrity_and_unique_cases(self):
         _, test = load_cases("test")
-        self.assertEqual(len(self.dev), 35)
-        self.assertEqual(len(test), 35)
+        self.assertEqual(len(self.dev), 41)
+        self.assertEqual(len(test), 41)
         self.assertFalse({case["id"] for case in self.dev} & {case["id"] for case in test})
         self.assertEqual({case["category"] for case in self.dev}, {case["category"] for case in test})
-        self.assertEqual(len({case["issue"] for case in self.dataset["cases"]}), 70)
+        self.assertEqual(len({case["issue"] for case in self.dataset["cases"]}), 82)
 
     def test_correct_fixture_run_passes(self):
         self.assertTrue(grade(self.case, self.run)["passed"])

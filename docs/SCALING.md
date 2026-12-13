@@ -1,6 +1,6 @@
 # Persistent background investigations
 
-Relay returns HTTP 202 when it queues an investigation. The local server stores runs in SQLite and streams saved progress with server-sent events. The hosted app stores runs in PostgreSQL and polls for progress.
+Relay now submits work to a SQLite-backed queue and returns HTTP 202 immediately. Configurable workers investigate in the background. Browser progress polling does not keep the submission request open, and the most recently selected run is restored after a page reload.
 
 ## Run locally
 
@@ -25,11 +25,11 @@ SQLite WAL and indexed queue/history queries reduce contention and avoid loading
 
 Approval is possible only for `awaiting_approval` runs. Existing repeated approvals still return the same local ticket. Queued, running, failed, and interrupted runs cannot create tickets.
 
-## API reference
+## API changes
 
 ### Submit
 
-`POST /api/runs` returns **202** with the queued investigation.
+`POST /api/runs` now returns **202** with a queued run instead of 201 with a finished answer.
 
 ```json
 {"message":"API timeout","account_id":"acct_demo","mode":"demo","request_id":"client-generated-unique-id"}
@@ -39,7 +39,7 @@ Use the same `request_id` when retrying the same HTTP submission. The server ret
 
 ### Observe
 
-`GET /api/runs/{id}` returns the current snapshot. Check `status` and `version`; the answer is null until completion. The local UI uses server-sent events with a polling fallback. The hosted UI polls every 1.5 seconds, slowing to five seconds in a hidden tab.
+`GET /api/runs/{id}` returns the current snapshot. Check `status` and `version`; the answer is null until completion. The UI polls every 1.5 seconds, or 5 seconds in a hidden tab. This is polling, not SSE streaming.
 
 ### History
 
@@ -51,7 +51,7 @@ Use the same `request_id` when retrying the same HTTP submission. The server ret
 
 ### Health
 
-`GET /api/health` reports database readiness on the hosted app. The local server reports worker, queue, and ticket counts.
+`GET /api/health` provides queue-state counts, configured worker count/capacity, and ticket count without customer messages or credentials. It is a local diagnostics endpoint, not an authenticated production monitoring service.
 
 ## Load check
 
@@ -59,18 +59,12 @@ Use the same `request_id` when retrying the same HTTP submission. The server ret
 python3 scripts/benchmark_jobs.py --jobs 50 --workers 4
 ```
 
-The command runs deterministic investigations against a temporary database and reports completion count, enqueue latency, elapsed time, and checkpoint coverage. It does not call model providers or include HTTP latency.
+One local deterministic run completed 50/50 jobs with four workers, all step traces saved, and zero unapproved tickets. Wall time was 0.454 seconds and enqueue p95 was 3.213 ms on the development machine. These figures exclude model and HTTP latency and are not a production capacity or live-AI throughput claim. Run the script on your own machine to reproduce the measurement.
 
-## Hosted execution
+## Remaining production requirements
 
-On Vercel, the Python function uses PostgreSQL for sessions, workspace policies, jobs, and checkpoints. The signed-in browser starts processing a queued run and polls for progress. Opening a queued case can start processing if the previous browser request ended before a worker claimed it. Worker leases fence stale writers across function instances.
-
-The local server uses a loopback listener and SQLite by default. Keep SQLite on local storage. Live jobs record their selected provider and only compatible workers claim them.
+This improves concurrency on a local machine. It does not turn the standard-library HTTP server or SQLite into a distributed multi-tenant service. Before internet deployment: add a production server, authentication and tenant authorization, provider-aware rate limits, hard request deadlines, log/trace retention, and a managed database/queue. Do not share SQLite over network filesystems. Different server processes sharing a database share queued work. Live jobs record their selected provider and are claimed only by workers with credentials configured for that provider; demo-only workers leave live work queued. Independent workspaces should still use separate databases.
 
 ### Resume a live conversation
 
 `POST /api/runs/{id}/resume` with a stable `request_id` requeues compatible failed/interrupted live work on its existing ID. Original tool/model-request/time budgets apply, and every worker claim has a distinct lease owner. Private conversation state and public progress commit atomically; only public progress is returned by the API. See [recovery](RECOVERY.md) for compatibility, privacy and ambiguous in-flight behavior.
-
-### Streaming and cancellation
-
-The local `GET /api/runs/{id}/events` route streams versioned progress snapshots with SSE event IDs. The server checks the stored run state and closes idle connections after 25 seconds; browsers reconnect or use the polling fallback. `POST /api/runs/{id}/cancel` immediately cancels queued or interrupted work. For a running job it durably records `cancel_requested`, fences later checkpoints, and the worker marks the run cancelled at the next boundary. A provider request already in flight is allowed to return or hit its transport timeout before cancellation completes. Cancelled runs cannot be approved or resumed. This is cooperative cancellation, not a hard provider abort.

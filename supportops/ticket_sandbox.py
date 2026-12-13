@@ -7,18 +7,23 @@ import sqlite3
 import uuid
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from .ticketing import validate_payload, MAX_TICKET_BYTES
+from .ticketing import validate_payload, MAX_TICKET_BYTES, HOSTED_SANDBOX, DeliveryError
 
 
 class SandboxStore:
-    def __init__(self, path):
+    def __init__(self, path=None, *, database=None):
         self.path = str(path)
+        self.database = database
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("CREATE TABLE IF NOT EXISTS sandbox_tickets (id TEXT PRIMARY KEY, idempotency_key TEXT UNIQUE NOT NULL, fingerprint TEXT NOT NULL, payload TEXT NOT NULL)")
 
     @contextmanager
     def connect(self):
+        if self.database:
+            with self.database.connect() as db:
+                yield db
+            return
         db = sqlite3.connect(self.path, timeout=10)
         try:
             with db:
@@ -45,6 +50,32 @@ class SandboxStore:
     def count(self):
         with self.connect() as db:
             return db.execute("SELECT COUNT(*) FROM sandbox_tickets").fetchone()[0]
+
+
+class HostedSandboxConnector:
+    """Write a separate sandbox ticket using the same receiver contract as local HTTP."""
+    destination = HOSTED_SANDBOX
+
+    def __init__(self, database):
+        self.database = database
+        self.sandbox = SandboxStore(database=database)
+
+    def send(self, payload, idempotency_key):
+        try:
+            link = self.database.get(payload["run_id"]).get("zendesk")
+            if link:
+                from .pilot import deliver_note
+                return deliver_note(self.database, link, payload)
+            identifier, _ = self.sandbox.create(idempotency_key, payload)
+            return identifier
+        except DeliveryError:
+            raise
+        except FileExistsError:
+            raise DeliveryError("conflict") from None
+        except (ValueError, TypeError):
+            raise DeliveryError("request") from None
+        except Exception:
+            raise DeliveryError("temporary", retryable=True) from None
 
 
 class TicketHandler(BaseHTTPRequestHandler):

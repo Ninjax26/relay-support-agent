@@ -7,6 +7,7 @@ import re
 from urllib.parse import urlsplit
 
 MAX_TICKET_BYTES = 131072
+HOSTED_SANDBOX = "relay-helpdesk-sandbox:v1"
 ACTIONS = {"billing_review", "engineering_escalation", "identity_review", "support_review"}
 
 
@@ -26,16 +27,25 @@ def validate_destination(target):
 
 def validate_payload(payload):
     required = {"ticket_id", "run_id", "action", "summary", "reason", "citations"}
-    if not isinstance(payload, dict) or set(payload) != required:
+    if not isinstance(payload, dict) or set(payload) not in (required, required | {"evidence"}):
         raise ValueError("Invalid ticket payload")
     if not re.fullmatch(r"TKT-[A-F0-9]{8}", str(payload["ticket_id"])) or not re.fullmatch(r"[a-f0-9]{32}", str(payload["run_id"])) or payload["action"] not in ACTIONS:
         raise ValueError("Invalid ticket reference or action")
     if any(not isinstance(payload[key], str) or (not payload[key].strip() or len(payload[key]) > 4000) for key in ("summary", "reason")):
         raise ValueError("Invalid ticket text")
     refs = payload["citations"]
-    if not isinstance(refs, list) or not 1 <= len(refs) <= 20 or any(not isinstance(ref, str) or len(ref) > 80 or not re.fullmatch(r"KB-\d+|ACCOUNT|STATUS-(?:api|exports)", ref) for ref in refs):
+    if not isinstance(refs, list) or not 1 <= len(refs) <= 20 or any(not isinstance(ref, str) or len(ref) > 80 or not re.fullmatch(r"KB-\d+|ACCOUNT|STATUS-(?:api|exports)|POL-[a-f0-9]{32}", ref) for ref in refs):
         raise ValueError("Invalid ticket citations")
+    evidence = payload.get("evidence", {})
+    if (not isinstance(evidence, dict) or not evidence.keys() <= set(refs)
+            or any(not isinstance(text, str) or len(text) > 3000 for text in evidence.values())
+            or len(json.dumps(payload, ensure_ascii=False).encode()) > MAX_TICKET_BYTES):
+        raise ValueError("Invalid ticket evidence or payload size")
     return payload
+
+
+def validate_delivery_target(target):
+    return HOSTED_SANDBOX if target == HOSTED_SANDBOX else validate_destination(target)
 
 
 class DeliveryError(RuntimeError):
@@ -68,7 +78,7 @@ class TicketConnector:
         validate_payload(payload)
         if idempotency_key != "relay-" + payload["run_id"]:
             raise ValueError("Invalid ticket idempotency key")
-        body = json.dumps(payload).encode()
+        body = json.dumps(payload, ensure_ascii=False).encode()
         if len(body) > MAX_TICKET_BYTES:
             raise ValueError("Ticket payload exceeds its wire-size budget")
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)

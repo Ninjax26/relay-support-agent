@@ -17,14 +17,14 @@ class JobRunner:
         self.active_owners = set()
         self.owners_lock = threading.Lock()
 
-    def submit(self, request, request_key, retry_of=None, user_id=None):
-        validate_request(request.get("message"), request.get("account_id"), request.get("mode"))
+    def submit(self, request, request_key, retry_of=None, user_id=None, client_input=None):
+        validate_request(request.get("message"), request.get("account_id"), request.get("mode"), invoice_snapshot=request.get("invoice_snapshot"))
         if request["mode"] == "live":
             config = provider_config()
             if not config["live_available"]:
                 raise ValueError("Live mode requires a configured provider key. Check the Relay deployment settings.")
             request = {**request, "provider": config["provider"]}
-        return self.store.enqueue(request, request_key, self.capacity, retry_of, user_id)
+        return self.store.enqueue(request, request_key, self.capacity, retry_of, user_id, client_input=client_input)
 
     def resume(self, run_id, request_key, user_id=None):
         if user_id is not None:
@@ -40,7 +40,7 @@ class JobRunner:
             state = self.store.load_agent_checkpoint(run_id)
             if state is None or self.agent is not investigate:
                 raise ValueError("No compatible saved live conversation exists. Start a new investigation.")
-            check_resume_configuration(run["message"], run["account_id"], state, self.store.run_policies(run_id))
+            check_resume_configuration(run["message"], run["account_id"], state, self.store.run_policies(run_id), run.get("invoice_snapshot"))
         except (ValueError, KeyError):
             # A duplicate may have committed after our initial receipt read.
             receipt = self.store.resume_receipt(run_id, request_key)
@@ -92,7 +92,7 @@ class JobRunner:
         try:
             if self.agent is investigate:
                 state = self.store.load_agent_checkpoint(run["id"], owner)
-                result = self.agent(run["message"], run["account_id"], run["mode"], resume_state=state,
+                result = self.agent(run["message"], run["account_id"], run["mode"], resume_state=state, invoice_snapshot=run.get("invoice_snapshot"),
                                     on_checkpoint=lambda public, private: self.store.checkpoint(run["id"], owner, public, private_state=private),
                                     on_step=None if run["mode"] == "live" else lambda public: self.store.checkpoint(run["id"], owner, public),
                                     should_cancel=lambda: self.store.cancellation_requested(run["id"]),

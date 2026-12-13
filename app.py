@@ -1,25 +1,25 @@
-"""WSGI entry point for the hosted Relay workspace."""
-from io import BytesIO
-import json
+"""Hosted Relay workspace: native Flask routes over the shared supportops.api layer."""
 import os
 import threading
 from types import SimpleNamespace
 
 from flask import Flask, Response, request
 from werkzeug.exceptions import HTTPException
-from server import Handler
+from werkzeug.routing import BaseConverter
+from supportops.api import ROUTES, RelayAPI, Request, Headers
 from supportops.auth import Accounts
 from supportops.google_login import GoogleLogin
 from supportops.jobs import JobRunner
 from supportops.store import Store
+from supportops.deliveries import DeliveryRunner
+from supportops.ticket_sandbox import HostedSandboxConnector
 
-app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = 20_000
 _runtime = None
 _runtime_lock = threading.Lock()
 
 
-def runtime():
+def hosted_runtime():
+    """Build the hosted runtime once per process from the deployment environment."""
     global _runtime
     with _runtime_lock:
         if _runtime is None:
@@ -34,49 +34,63 @@ def runtime():
             _runtime = SimpleNamespace(
                 public_origin=origin, server_port=443, accounts=Accounts(store), store=store,
                 google_login=GoogleLogin.configured(origin),
-                jobs=JobRunner(store, workers=2, capacity=30), deliveries=None, request_worker=True,
+                jobs=JobRunner(store, workers=2, capacity=30),
+                deliveries=DeliveryRunner(store, HostedSandboxConnector(store)),
+                request_worker=True,
             )
     return _runtime
 
 
-class WSGIHandler(Handler):
-    def __init__(self, server):
-        self.server = server
-        self.headers = request.headers
-        self.path = request.full_path
-        self.rfile = BytesIO(request.get_data() if request.method == "POST" else b"")
-        self.response = None
-
-    def send(self, status, payload, content_type="application/json", cookies=(), location=None):
-        encoded = json.dumps(payload) if content_type == "application/json" else payload
-        self.response = Response(encoded, status=status, content_type=content_type, headers={
-            "Cache-Control": "no-store",
-            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'",
-            "Referrer-Policy": "no-referrer",
-            "X-Content-Type-Options": "nosniff",
-        })
-        for cookie in cookies:
-            self.response.headers.add("Set-Cookie", cookie)
-        if location:
-            self.response.headers["Location"] = location
+class RunIdConverter(BaseConverter):
+    regex = r"[a-zA-Z0-9_-]+"
 
 
-@app.route("/", defaults={"path": ""}, methods=["GET", "POST"])
-@app.route("/<path:path>", methods=["GET", "POST"])
-def relay(path):
-    try:
-        handler = WSGIHandler(runtime())
-        if request.method == "POST":
-            handler.do_POST()
-        else:
-            handler.do_GET()
-        return handler.response
-    except HTTPException:
-        raise
-    except Exception:
-        return {"error": "The workspace is temporarily unavailable."}, 503
+def to_flask(response):
+    out = Response(response.stream if response.stream is not None else response.body,
+                   status=response.status, content_type=response.content_type, headers=response.headers)
+    for cookie in response.cookies:
+        out.headers.add("Set-Cookie", cookie)
+    if response.location:
+        out.headers["Location"] = response.location
+    return out
 
 
-@app.errorhandler(413)
-def body_too_large(error):
-    return {"error": "Request must be between 1 and 20000 bytes"}, 413
+def current_request():
+    body = request.get_data() if request.method == "POST" else b""
+    return Request(request.method, request.path, request.query_string.decode("latin-1"),
+                   Headers(request.headers.items()), body)
+
+
+def create_app(runtime_factory=hosted_runtime):
+    app = Flask(__name__, static_folder=None)
+    app.config["MAX_CONTENT_LENGTH"] = 20_000
+    app.url_map.converters["run_id"] = RunIdConverter
+
+    def serve(route):
+        try:
+            return to_flask(RelayAPI(runtime_factory()).handle(current_request(), route))
+        except HTTPException:
+            raise
+        except Exception:
+            return {"error": "The workspace is temporarily unavailable."}, 503
+
+    def view(name, public):
+        return lambda **params: serve((name, public, params))
+
+    for index, (method, rule, name, public) in enumerate(ROUTES):
+        app.add_url_rule(rule.replace("<run_id>", "<run_id:run_id>"), f"{name}_{index}", view(name, public), methods=[method])
+
+    @app.errorhandler(404)
+    @app.errorhandler(405)
+    def unmatched(error):
+        # Unknown paths still pass host, origin and sign-in checks before 404.
+        return serve(None)
+
+    @app.errorhandler(413)
+    def body_too_large(error):
+        return {"error": "Request must be between 1 and 20000 bytes"}, 413
+
+    return app
+
+
+app = create_app()

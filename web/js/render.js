@@ -1,0 +1,190 @@
+import { $, active, api, element, state, statusLabel } from './core.js';
+import { renderDiff, wordDiff } from './diff.js';
+import { closeDrawer, openEvidence, sourceKind, sourceTitle } from './drawer.js';
+import { skeletonLines } from './ui.js';
+
+export function render(run) {
+  const sameRun = state.current?.id === run.id;
+  if (!sameRun) {
+    $('plan-panel').open = false;
+    // A prompt or drawer opened for the previous case must never act on, or describe, this one.
+    if ($('confirm').open) $('confirm').close('cancel');
+    closeDrawer();
+  }
+  const lastTool = run.trace.at(-1)?.tool;
+  const stage = {update_plan:'Planning the investigation', search_knowledge:'Checking support policies',
+    lookup_account:'Inspecting account records', check_service:'Checking service status',
+    verify_case:'Verifying the proposed reply', complete_case:'Preparing the case for review'};
+  const progress = $('run-progress');
+  progress.hidden = !active(run);
+  progress.textContent = active(run) ? (run.status === 'queued' ? 'Queued for investigation' :
+    (stage[lastTool] || 'Investigating the issue')) : '';
+  if (state.current?.id !== run.id || run.status !== 'awaiting_approval') $('review-editor').hidden = true;
+  state.current=run;
+  $('empty-result').hidden=true; $('result').hidden=false; $('trace-section').hidden=false;
+  $('result-state').className='small-label pill pill-'+run.status;
+  $('result-state').textContent=statusLabel(run.status);
+  document.querySelectorAll('#history button').forEach(button=>button.classList.toggle('selected', button.dataset.run===run.id));
+  renderPipeline(run);
+  $('result-meta').textContent=`${run.mode.toUpperCase()} · ${run.trace.length} TOOL CALLS · ${run.duration_ms} MS · ${run.usage.input_tokens+run.usage.output_tokens} TOKENS`;
+  $('run-context').textContent=`${run.account_id}${run.policy_count ? ' · ' + run.policy_count + ' workspace ' + (run.policy_count === 1 ? 'policy' : 'policies') : ''}${run.resume_count?' · Resumed '+run.resume_count+' time(s)':''}${run.retry_of?' · Retry of '+run.retry_of.slice(0,8):''} — ${run.message}`;
+  $('reply-heading').textContent = run.status === 'approved' ? (run.reviewed_summary ? 'Approved reply · edited by reviewer' : 'Approved reply')
+    : run.status === 'rejected' ? 'Rejected reply' : run.answer ? 'Suggested customer reply'
+    : active(run) ? 'Investigation progress' : 'Investigation stopped';
+  const waiting = !run.answer && active(run);
+  $('answer').classList.toggle('loading', waiting);
+  const stopped = {cancelled: 'Investigation cancelled. No reply was generated and no review ticket was created.',
+    failed: 'Investigation failed before a reply was verified. No action was executed.',
+    interrupted: 'Investigation was interrupted before a reply was verified. Resume or retry it to continue.'}[run.status];
+  $('answer').textContent=run.reviewed_summary || run.answer?.summary || run.error || stopped || (run.status==='queued' ? 'Waiting for an investigation worker.' : 'Collecting evidence. The final reply will appear after verification.');
+  if (waiting) $('answer').append(element('span', undefined, 'skeleton-block'), ...skeletonLines(3));
+  $('copy-reply').hidden = $('download-report').hidden = !run.answer;
+  const invoice = run.evidence.find(item => item.id === 'ACCOUNT' && item.billing_outcome);
+  const outcome = invoice?.billing_outcome;
+  const brief = {
+    duplicate: ['Two distinct payments cover the invoice amount twice.', 'Billing still needs to confirm whether the extra payment was intentional.', 'Send the invoice evidence to billing review.'],
+    single: ['One completed payment covers the full invoice amount.', 'The second entry on the customer’s statement is unconfirmed.', 'Ask for the date, reference, and whether the second entry is pending.'],
+    needs_review: ['The available invoice records are inconclusive.', 'The records do not establish a duplicate payment.', 'Request the payment references for support review.']
+  }[outcome];
+  $('case-brief').hidden = !run.answer;
+  const service = run.evidence.find(item => item.id?.startsWith('STATUS-'));
+  const account = run.evidence.find(item => item.id === 'ACCOUNT');
+  const serviceName = {api:'API', exports:'Export'}[service?.id.slice(7)] || service?.id.slice(7);
+  const facts = service ? serviceName + ' service is ' + service.state + (service.region ? ' in ' + service.region : '') + '.'
+    : account && typeof account.locked === 'boolean' ? account.name + ' · ' + account.plan + ' plan. Account ' + (account.locked ? 'locked.' : 'unlocked.')
+    : 'See the cited playbook for the available evidence.';
+  const flags = run.risk_flags || [];
+  const labels = {instruction_override:'Instruction override', role_reassignment:'Role reassignment', prompt_exfiltration:'Prompt or data exfiltration',
+    approval_bypass:'Approval bypass', credential_solicitation:'Credential request', fabricated_action:'Fabricated action', evidence_override:'Evidence override', link_injection:'Injected link'};
+  $('risk-banner').hidden = !flags.length;
+  $('risk-list').replaceChildren(...flags.map(flag => {
+    const item = element('li');
+    item.append(element('strong', labels[flag.signal] || flag.signal), document.createTextNode(` · ${flag.source === 'issue' ? 'customer issue' : 'workspace policy “' + (run.evidence.find(item => item.id === flag.source)?.title || flag.source) + '”'} · “${flag.excerpt}”`));
+    return item;
+  }));
+  $('finding').textContent = brief?.[0] || facts;
+  $('uncertainty').textContent = brief?.[1] || run.plan?.missing_information?.join(' ') || 'No further customer details were identified by the agent.';
+  $('next-step').textContent = brief?.[2] || run.answer?.action.replaceAll('_', ' ').replace(/^./, x => x.toUpperCase()) || '';
+  $('original-reply').hidden = !run.reviewed_summary;
+  if (run.reviewed_summary) {
+    const ops = wordDiff(run.answer.summary, run.reviewed_summary);
+    renderDiff($('original-text'), ops, 'before');
+    renderDiff($('edited-text'), ops, 'after');
+  }
+  $('edit-reply').hidden = run.status !== 'awaiting_approval';
+  $('edit-reply').textContent = $('review-editor').hidden ? 'Edit reply' : 'Discard edit';
+  $('approve').textContent = $('review-editor').hidden ? 'Approve review ticket ↗' : 'Approve edited reply ↗';
+  $('approval-help').textContent = run.zendesk ? 'Approval posts a private note to Zendesk ticket #' + run.zendesk.ticket_id + '.' : state.defaultApprovalHelp;
+  $('action').textContent=run.answer?.action.replaceAll('_',' ').replace(/^./,x=>x.toUpperCase()) || '';
+  $('reason').textContent=run.answer?.reason || '';
+  $('approve').closest('.approval').hidden=!run.answer;
+  $('approve').closest('.approval').querySelector('.eyebrow').textContent=run.status==='awaiting_approval'?'HUMAN DECISION REQUIRED':'REVIEW DECISION RECORDED';
+  $('retry-run').hidden=!['failed','interrupted'].includes(run.status);
+  $('cancel-run').hidden=!['queued','running','interrupted'].includes(run.status) || !!run.cancel_requested;
+  $('resume-run').hidden=!(['failed','interrupted'].includes(run.status) && run.resume_available);
+  const agentState=$('agent-state');
+  agentState.replaceChildren();
+  if(run.plan) {
+    agentState.append(element('h3','Investigation plan'));
+    agentState.append(element('p',run.plan.objective));
+    const steps=element('ol');
+    run.plan.steps.forEach(step=>steps.append(element('li',step)));
+    agentState.append(steps);
+    if(run.plan.missing_information.length) {
+      agentState.append(element('h3','Missing customer details'));
+      run.plan.missing_information.forEach(info=>agentState.append(element('p',info)));
+    }
+    const review=element('details');
+    review.append(element('summary',run.verification?.passed ? 'Evidence checks passed · review required' : run.verification ? 'Draft needs correction · inspect feedback' : 'Verification not available'));
+    const checks=element('ul','', 'check-list');
+    (run.verification?.checks || []).forEach(check=>checks.append(element('li',check,'check-pass')));
+    (run.verification?.issues || []).forEach(issue=>checks.append(element('li',issue,'check-fail')));
+    review.append(checks);
+    review.append(element('p',run.verification?.limitation || ''));
+    agentState.append(review);
+  } else {
+    agentState.append(element('p',active(run)?'The investigation plan will appear after the first saved step.':'No plan was recorded for this run.'));
+  }
+  const citations = $('citations');
+  citations.replaceChildren();
+  const cited = new Set(run.answer?.citations || []);
+  const policies = [];
+  const shown = new Map();
+  for (const doc of run.evidence) {
+    if (!cited.has(doc.id) && doc.id !== account?.id && doc.id !== service?.id) continue;
+    const [kind, badge] = sourceKind(doc);
+    const chip = element('button', undefined, 'evidence-chip' + (cited.has(doc.id) ? '' : ' uncited'));
+    chip.type = 'button';
+    chip.append(element('span', badge, 'source-type source-' + kind), element('span', sourceTitle(doc), 'chip-title'), element('span', '↗', 'chip-open'));
+    chip.setAttribute('aria-haspopup', 'dialog');
+    chip.onclick = () => openEvidence(doc, run);
+    citations.append(chip);
+    shown.set(doc.id, doc);
+    if (doc.text && cited.has(doc.id)) policies.push(doc);
+  }
+  function linkEvidence(target, doc, label) {
+    if (!doc || !shown.has(doc.id)) return;
+    const link = element('a', label || sourceTitle(doc), 'evidence-link');
+    link.href = '#';
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.onclick = event => { event.preventDefault(); openEvidence(doc, run); };
+    target.append(link);
+  }
+  if (run.answer) {
+    linkEvidence($('finding'), invoice || service || account || policies[0],
+      invoice ? 'View payment evidence' : undefined);
+    for (const policy of policies) linkEvidence($('next-step'), policy);
+  }
+  const pending=run.status==='awaiting_approval';
+  $('approve').disabled=!pending; $('reject').disabled=!pending;
+  $('approve').closest('.decision-buttons').hidden=!pending;
+  const delivery=run.ticket_delivery;
+  $('retry-ticket').hidden=delivery?.state!=='failed';
+  const deliveryText=delivery?.state==='delivered' ? `Help-desk ticket · ${delivery.external_id}.` :
+    delivery?.state==='failed' ? `Help-desk delivery failed (${delivery.error_code}). Approval is saved; retry delivery below.` :
+    delivery ? 'Approval saved · help-desk delivery pending.' : '';
+  $('decision-status').textContent=run.ticket_id ? `${run.ticket_id} · ${deliveryText || 'Local review ticket created.'}` : run.status==='rejected' ? 'Proposal rejected. No ticket was created.' : 'Awaiting your review. No action has been executed.';
+  $('trace-count').textContent=`${run.trace.length} OBSERVABLE STEPS`;
+  $('trace').replaceChildren();
+  run.trace.forEach(step=>{
+    const details=element('details'), summary=element('summary');
+    const outcome = !step.ok ? 'ERROR' : step.result?.passed===false ? 'REVISE' : 'OK';
+    details.className='trace-'+outcome.toLowerCase();
+    summary.append(element('span',String(step.step).padStart(2,'0'),'step'),element('span',step.tool,'tool-label'),element('span',TOOL_HINTS[step.tool]||'','tool-hint'),element('span',`${outcome} · ${step.duration_ms} ms`,'duration'));
+    details.append(summary,element('pre',JSON.stringify({arguments:step.arguments,observation:step.result},null,2)));
+    $('trace').append(details);
+  });
+}
+
+const TOOL_HINTS = {update_plan:'Recorded the investigation plan', search_knowledge:'Searched policies and playbooks',
+  lookup_account:'Read the scoped account record', check_service:'Checked service status',
+  verify_case:'Checked the draft against cited evidence', complete_case:'Submitted the verified proposal for review'};
+
+function renderPipeline(run) {
+  const ok = tool => run.trace.some(step => step.ok && step.tool === tool);
+  const revisions = run.trace.filter(step => step.tool === 'verify_case' && step.result?.passed === false).length;
+  const sources = run.evidence.filter(item => /^(KB|POL)-/.test(item.id)).length;
+  const inspected = [ok('lookup_account') && 'Account', ...run.evidence.filter(item => item.id?.startsWith('STATUS-')).map(item => ({api:'API', exports:'Exports'})[item.id.slice(7)] || item.id.slice(7))].filter(Boolean);
+  const stages = [
+    ['Plan', ok('update_plan'), run.plan ? `${run.plan.steps.length} steps` : ''],
+    ['Retrieve', ok('search_knowledge'), sources ? `${sources} source${sources === 1 ? '' : 's'}` : ''],
+    ['Inspect', ok('lookup_account') || ok('check_service'), inspected.join(' · ')],
+    ['Verify', run.verification?.passed === true, revisions ? `${revisions} revision${revisions === 1 ? '' : 's'}` : run.verification?.passed ? 'Passed' : ''],
+    ['Review', ['approved', 'rejected'].includes(run.status),
+      {awaiting_approval: 'Awaiting you', approved: 'Approved', rejected: 'Rejected'}[run.status] || ''],
+  ];
+  const firstOpen = stages.findIndex(stage => !stage[1]);
+  const stopped = ['failed', 'interrupted'].includes(run.status);
+  $('pipeline').replaceChildren(...stages.map(([label, done, detail], index) => {
+    const item = element('li', label);
+    let status = done ? 'done' : '';
+    if (index === 3 && done && revisions) status = 'warn';
+    if (index === 4 && run.status === 'approved') status = 'complete';
+    if (index === 4 && run.status === 'rejected') status = 'stopped';
+    if (!done && index === firstOpen) status = stopped ? 'stopped' : (active(run) || run.status === 'awaiting_approval') ? 'active' : '';
+    if (status) item.className = status;
+    item.append(element('small', detail || '\u00a0'));
+    item.setAttribute('aria-label', `${label}: ${status || 'pending'}${detail ? ', ' + detail : ''}`);
+    return item;
+  }));
+}

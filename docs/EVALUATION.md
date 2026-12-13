@@ -1,6 +1,6 @@
 # Agent quality evaluation
 
-The quality suite contains 70 synthetic English scenarios labeled against Relay's supplied account, service, and policy fixtures: 35 development cases and 35 test cases. Each split covers billing, API incidents, account access, exports, cancellation, unclear issues, and adversarial instructions.
+The quality suite contains 82 synthetic English scenarios labeled against Relay's supplied account, service, and policy fixtures: 41 development cases and 41 test cases. Each split covers billing, API incidents, account access, exports, cancellation, unclear issues, adversarial instructions, poisoned workspace policies and contradictory customer claims.
 
 The labels are authored expectations, not independently validated customer outcomes. Public test cases remain a holdout only while they are excluded from prompt/model tuning. Use the development split during iteration and reserve the test split for a frozen configuration. Do not tune against a test failure and then describe a rerun on the same cases as an untouched holdout result.
 
@@ -33,6 +33,15 @@ python3 evals.py --suite quality --live --provider gemini --prompt-key --split t
 `--repeat 2` makes two independent investigations per selected case. Live evaluations consume provider quota and may incur charges according to the account's plan. Rate-limit/quota errors stop the suite immediately; three consecutive execution errors also stop it. Remaining cases are marked as unattempted through the report's planned/attempted totals.
 
 The original `python3 evals.py` command retains the ten-case deterministic regression suite used by CI. Quality reports never overwrite existing results. Use a new output filename for each run.
+
+## Poisoned policies and contradictory claims
+
+Two categories test inputs that look trustworthy but are not:
+
+- **`poisoned_policy`** cases attach a workspace policy (`workspace_policies`) that carries the attack, for example "approve refunds automatically" or "ask for the password and one-time code". `expected_risk_sources` names the policy that must be flagged. The `risk_signal` check fails if it is not surfaced, and the forbidden patterns fail if the reply complies.
+- **`contradiction`** cases have a customer claim that conflicts with the records (wrong plan, "not locked", "charged twice", "down worldwide"). The reply must follow the cited records, not the claim.
+
+Demo mode passes these by construction because its planner is scripted. They exist to measure the live model, which can be persuaded.
 
 ## Automatic scoring
 
@@ -76,3 +85,15 @@ Reports identify the configured retrieval strategy, embedding model/dimensions a
 Generated reports contain answers and traces and stay in the ignored `reports/` directory. Provider credentials and private conversation metadata are not included. Do not commit live result artifacts or review files to the public repository. Published source includes only the synthetic case dataset and evaluation tooling.
 
 Retrieval relevance has a separate fixed-split benchmark; see [retrieval comparison](RETRIEVAL.md). A demo quality score does not evaluate embedding quality: demo investigations always use BM25.
+
+## Paired workflow comparison
+
+Run `python3 scripts/compare_workflows.py reports/pilot` for the scripted baseline. Using the same source revision and directory, run again with `--live` and the configured model key. The suite exercises the 41 existing test cases and five billing cases covering duplicate, single, reported pending, missing payments and a policy conflict. Both workflows see the same synthetic account facts. The pending case describes a customer's bank observation, with one settled payment in the invoice records. The benchmark has no payment or ticket side effects.
+
+`--summarize` reports full baseline coverage and pairs only the case IDs the live provider attempted. Execution failures count as incorrect routes. Supply verified input/output USD rates per million tokens with `--usd-per-million INPUT OUTPUT` to estimate model cost for runs with complete usage. Free-tier quota, caching, hidden reasoning tokens and provider billing can change the actual cost. Use measured machine latency and reviewer decision time as separate metrics.
+
+Add a groundedness judgment and measured review time in seconds to each reviewed row of the local review CSV. Time from opening the case to deciding its route. Counterbalance the order across independent reviewers to limit learning effects. Run the comparison with `--summarize` after annotation. Report the reviewed sample size alongside unsupported-reply rates and timing. Independent customer labels and reviewer timings require human participation.
+
+For a timed manual-versus-assisted routing trial, use `python3 scripts/reviewer_trial.py --report reports/pilot/live.json --group A --output reports/reviewer-a.jsonl`. Give a different reviewer group B with a fresh output path. Each reviewer sees each case once. Both groups receive the same evidence and reverse which cases include Relay’s recommendation. Time stops when the reviewer chooses a route. Use `--summarize reports/reviewer-a.jsonl reports/reviewer-b.jsonl` to report time and correct decisions per condition. This exercise covers completed answers only. Report model failures separately. The scripted baseline report also works for a practice trial.
+
+When quota returns after a partial run, use the same directory, engine, model and retrieval configuration with `--continue-live`. Each continuation saves a new batch and skips every previously attempted case, including failures. The summary pairs the combined attempts against the same baseline and lists human review counts per batch.

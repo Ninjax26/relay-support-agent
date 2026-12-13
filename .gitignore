@@ -27,3 +27,4 @@ docs/relay-agent-preview.png
 .venv/
 
 .vercel/
+Claude outputs/

@@ -1,4 +1,4 @@
-"""Deterministic job-queue load benchmark using temporary storage."""
+"""Local deterministic queue load check; no model calls or production claims."""
 import argparse
 import json
 import sys

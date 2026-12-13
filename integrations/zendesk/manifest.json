@@ -1,0 +1,9 @@
+{
+  "name": "Relay investigation",
+  "author": {"name": "Relay", "email": "relay@example.invalid"},
+  "defaultLocale": "en",
+  "private": true,
+  "location": {"support": {"ticket_sidebar": "assets/sidebar.html"}},
+  "version": "1.0.0",
+  "frameworkVersion": "2.0"
+}

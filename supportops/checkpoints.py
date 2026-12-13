@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MAX_CHECKPOINT_BYTES = 2_000_000
 ENGINE_SHA256 = hashlib.sha256(b"".join((ROOT / "supportops" / name).read_bytes() for name in
-    ("agent.py", "tools.py", "verification.py", "retrieval.py", "embeddings.py", "jobs.py", "store.py", "checkpoints.py"))).hexdigest()
+    ("agent.py", "tools.py", "verification.py", "retrieval.py", "embeddings.py", "jobs.py", "store.py", "stripe_sandbox.py", "checkpoints.py"))).hexdigest()
 TOOL_STATE = ("evidence", "plan", "plan_history", "verification", "verified_proposal", "retrieval_events")
 
 

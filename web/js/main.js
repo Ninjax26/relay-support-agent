@@ -1,0 +1,83 @@
+import { updateBillingSource } from './actions.js';
+import { $, api, element, feedback, recallRun, state } from './core.js';
+import { loadPolicies } from './policies.js';
+import { history, watch } from './runs.js';
+
+export async function initialize() {
+  const query = new URL(location.href).searchParams;
+  if (/^[1-9][0-9]{0,15}$/.test(query.get('zendesk_ticket') || '')) {
+    sessionStorage.setItem('relay-ticket-link', JSON.stringify({id: query.get('zendesk_ticket'), domain: query.get('zendesk_subdomain')}));
+  }
+  const session = await api('/api/session');
+  const status = new URL(location.href).searchParams.get('signin');
+  if (status === 'google-failed' || status === 'google-cancelled') {
+    window.history.replaceState(null, '', '/');
+    $('auth-status').textContent = status === 'google-failed'
+      ? 'Google sign-in could not finish. Try again or sign in with a Relay account.'
+      : 'Google sign-in was cancelled.';
+  }
+  if (session.required && !session.user) {
+    $('google-auth').hidden = !session.google_login;
+    $('auth').hidden = false;
+    return;
+  }
+  $('app').hidden = false;
+  if (session.user) {
+    state.lastRunKey = 'relay-last-run:' + session.user.id;
+    $('workspace-label').textContent = session.user.username;
+    $('workspace-info').hidden = false;
+    $('workspace-id').textContent = session.user.id;
+    $('sign-out').hidden = false;
+    $('policy-library').hidden = false;
+    loadPolicies().catch(error => {$('policy-status').textContent = error.message;});
+  }
+  const config = await api('/api/config');
+  state.requestWorker = config.request_worker;
+  if (config.pilot_stripe) {
+    const option = element('option', 'My workspace · Stripe Sandbox invoice');
+    option.value = 'workspace_invoice';
+    $('account').append(option);
+  }
+  $('pilot-helpdesk').hidden = !config.pilot_zendesk;
+  if (config.pilot_zendesk) {
+    const ticket = JSON.parse(sessionStorage.getItem('relay-ticket-link') || 'null');
+    if (ticket?.domain === config.pilot_zendesk) $('zendesk-ticket').value = ticket.id;
+    sessionStorage.removeItem('relay-ticket-link');
+    const updateSource = () => {
+      const linked = Boolean($('zendesk-ticket').value.trim());
+      $('message').disabled = linked;
+      $('message').required = !linked;
+    };
+    $('zendesk-ticket').addEventListener('input', updateSource);
+    updateSource();
+  }
+  if (config.stripe_cases?.length) {
+    const group = element('optgroup');
+    group.label = 'Stripe Sandbox invoices';
+    for (const scenario of config.stripe_cases) {
+      const option = element('option', scenario.title);
+      option.value = scenario.id;
+      option.dataset.stripe = 'true';
+      group.append(option);
+    }
+    $('account').append(group);
+  }
+  $('mode').options[1].disabled = !config.live_available;
+  if (session.user) $('mode').options[1].textContent = config.live_available ? 'Live AI · ' + (config.provider === 'gemini' ? 'Gemini' : 'OpenAI') : 'Live AI · unavailable';
+  if (config.ticket_connector === 'sandbox') {
+    state.defaultApprovalHelp = 'Approval sends the suggested reply, rationale, and cited evidence to the help-desk sandbox.';
+  }
+  await history();
+  updateBillingSource();
+  const lastRun = recallRun();
+  if (lastRun) watch(lastRun).catch(error => feedback(error.message, true));
+}
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+initialize().catch(error => {
+  if ($('app').hidden) {
+    $('auth').hidden = false;
+    $('auth-status').textContent = error.message;
+  } else {
+    feedback(error.message, true);
+  }
+});

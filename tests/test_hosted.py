@@ -11,6 +11,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from server import create_server
 from supportops.store import Store
+from supportops.deliveries import DeliveryRunner
+from supportops.ticket_sandbox import HostedSandboxConnector
+from supportops.ticketing import DeliveryError
 from supportops.google_login import GoogleLogin
 from supportops.tools import Tools
 
@@ -49,6 +52,52 @@ class HostedRelayTests(unittest.TestCase):
         self.assertIn("HttpOnly", cookie)
         self.assertIn("SameSite=Strict", cookie)
         return cookie.split(";", 1)[0]
+
+    def test_pilot_ticket_import_and_delivery_require_the_bound_workspace(self):
+        from supportops import pilot
+        from supportops.tools import sample_invoice
+        connector = HostedSandboxConnector(self.server.store)
+        self.server.deliveries = DeliveryRunner(self.server.store, connector)
+        self.server.request_worker = True
+        owner, visitor = self.register("pilotowner"), self.register("visitor")
+        identity = json.loads(self.request("/api/session", cookie=owner)[1])["user"]["id"]
+        settings = {"RELAY_PILOT_WORKSPACE_ID": identity, "RELAY_PILOT_STRIPE_KEY": "rk_" + "test_" + "x" * 15,
+                    "RELAY_ZENDESK_SUBDOMAIN": "fixture", "RELAY_ZENDESK_EMAIL": "agent@example.invalid", "RELAY_ZENDESK_TOKEN": "fake"}
+        body = {"message": "Browser text", "account_id": "workspace_invoice", "invoice_id": "in_fixture",
+                "zendesk_ticket": "77", "mode": "demo"}
+        ticket = {"id": 77, "subject": "Duplicate charge?", "description": "Review both entries.", "tags": [],
+                  "updated_at": "2026-01-01T00:00:00Z", "status": "open"}
+        def zendesk(domain, identifier, update=None):
+            if update:
+                self.assertFalse(update["comment"]["public"])
+                self.assertIn("Confirm which entry is pending", update["comment"]["body"])
+                ticket["tags"] = update["tags"]
+            return ticket
+        import os
+        with patch.dict(os.environ, settings), patch.object(pilot, "ticket_request", side_effect=zendesk) as outbound, patch.object(
+            pilot, "invoice_evidence", return_value=sample_invoice("sample_b")
+        ) as stripe:
+            config = json.loads(self.request("/api/config", cookie=visitor)[1])
+            self.assertFalse(config["pilot_stripe"] or config["pilot_zendesk"])
+            self.assertEqual(self.request("/api/runs", body, visitor)[0], 400)
+            outbound.assert_not_called()
+            stripe.assert_not_called()
+            status, result, _ = self.request("/api/runs", body, owner)
+            self.assertEqual(status, 202)
+            run = json.loads(result)
+            self.assertEqual(run["message"], "Duplicate charge?\n\nReview both entries.")
+            path = "/api/runs/" + run["id"]
+            self.request(path + "/process", {}, owner)
+            for _ in range(50):
+                if json.loads(self.request(path, cookie=owner)[1])["status"] == "awaiting_approval":
+                    break
+                time.sleep(.02)
+            self.assertEqual(self.request(path + "/decision", {"decision": "approve"}, visitor)[0], 404)
+            status, result, _ = self.request(path + "/decision", {"decision": "approve",
+                "edited_summary": "Confirm which entry is pending."}, owner)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(result)["ticket_delivery"]["external_id"], "ZD-77")
+            self.assertEqual(connector.sandbox.count(), 0)
 
     def test_google_state_is_browser_bound_and_single_use(self):
         self.server.google_login = GoogleLogin("test-client.apps.googleusercontent.com", "test-secret", self.origin)
@@ -101,6 +150,60 @@ class HostedRelayTests(unittest.TestCase):
     def test_google_start_rejects_cross_origin(self):
         self.server.google_login = GoogleLogin("test-client.apps.googleusercontent.com", "test-secret", self.origin)
         self.assertEqual(self.request("/api/session/google/start", {}, origin="https://other.invalid")[0], 403)
+
+    def test_hosted_delivery_retries_a_lost_receipt_without_duplicating_the_ticket(self):
+        connector = HostedSandboxConnector(self.server.store)
+        self.server.deliveries = DeliveryRunner(self.server.store, connector)
+        self.server.request_worker = True
+        alice, bob = self.register("alice"), self.register("bob")
+        _, raw_policy, _ = self.request("/api/policies", {"title": "Duplicate charge",
+            "text": "Ask for a purchase-order reference."}, alice)
+        policy = json.loads(raw_policy)
+        _, raw, _ = self.request("/api/runs", {"message": "Duplicate charge", "use_policies": True}, alice)
+        run_id = json.loads(raw)["id"]
+        run_path = "/api/runs/" + run_id
+
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            run = json.loads(self.request(run_path, cookie=alice)[1])
+            if run["status"] == "awaiting_approval":
+                break
+            time.sleep(.05)
+        self.assertEqual(run["status"], "awaiting_approval")
+        self.assertEqual(connector.sandbox.count(), 0)
+        self.assertEqual(self.request(run_path + "/decision", {"decision": "approve"}, bob)[0], 404)
+        self.assertEqual(self.request(run_path + "/ticket/process", {}, bob)[0], 404)
+
+        original_send = connector.send
+        observed = {}
+
+        def drop_receipt(payload, key):
+            observed.update(payload)
+            observed["receipt"] = original_send(payload, key)
+            raise DeliveryError("connection", retryable=True)
+
+        with patch.object(connector, "send", side_effect=drop_receipt):
+            status, raw, _ = self.request(run_path + "/decision", {"decision": "approve"}, alice)
+        self.assertEqual(status, 200)
+        approved = json.loads(raw)
+        self.assertEqual(approved["status"], "approved")
+        self.assertEqual(approved["ticket_delivery"]["state"], "pending")
+        self.assertEqual(connector.sandbox.count(), 1)
+        self.assertEqual(observed["evidence"][policy["id"]], policy["text"])
+        self.assertIn("ACCOUNT", observed["evidence"])
+        self.assertEqual(observed["summary"], run["answer"]["summary"])
+
+        with self.server.store.connect() as db:
+            db.execute("UPDATE ticket_deliveries SET next_attempt=0 WHERE run_id=?", (run_id,))
+        status, raw, _ = self.request(run_path + "/ticket/process", {}, alice)
+        self.assertEqual(status, 200)
+        delivered = json.loads(raw)
+        self.assertEqual(delivered["ticket_delivery"]["external_id"], observed["receipt"])
+        self.assertEqual(delivered["ticket_delivery"]["attempts"], 2)
+        self.assertEqual(delivered["ticket_id"], approved["ticket_id"])
+        _, raw, _ = self.request(run_path + "/decision", {"decision": "approve"}, alice)
+        self.assertEqual(json.loads(raw)["ticket_delivery"]["external_id"], observed["receipt"])
+        self.assertEqual(connector.sandbox.count(), 1)
 
     def test_matching_workspace_policy_is_required_by_verification(self):
         policy = {"id": "POL-billing", "title": "Duplicate charge", "text": "Ask for a purchase order reference."}
