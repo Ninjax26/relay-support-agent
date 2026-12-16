@@ -215,6 +215,8 @@ class HostedRelayTests(unittest.TestCase):
                     "action": "billing_review", "citations": ["KB-101", "ACCOUNT"]}
         self.assertFalse(tools.verify(proposal)["passed"])
         proposal["citations"].append(policy["id"])
+        self.assertFalse(tools.verify(proposal)["passed"])
+        proposal["summary"] += " Please provide your purchase order reference."
         self.assertTrue(tools.verify(proposal)["passed"])
 
     def test_private_policy_uploads_are_snapshotted_and_cited(self):

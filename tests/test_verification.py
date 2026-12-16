@@ -39,6 +39,20 @@ class VerificationTests(unittest.TestCase):
                 self.rejected(self.prepared(), self.proposal(text), "payment")
         self.rejected(self.prepared("acct_basic"), self.proposal("The ledger confirms duplicate settled payments."), "payment")
 
+    def test_money_codes_case_grouping_suffixes_and_counts(self):
+        for amount in ("usd 75", "75 CAD", "75.00 inr", "JpY 49", "1,075.25 chf", "₹49",
+                       "1,000 USD", "49 Aud", "49 cNy", "£49", "USD 49.01"):
+            with self.subTest(amount=amount):
+                self.rejected(self.prepared(), self.proposal("Payment was " + amount + "."), "payment")
+                self.rejected(self.prepared(), self.proposal("Review", reason="Paid " + amount), "payment")
+        self.rejected(self.prepared(), self.proposal("Three settled 49 usd payments."), "payment")
+        tools = self.prepared()
+        for amount in ("49 usd", "uSd 49.00", "$49", "USD49", "49USD"):
+            result = tools.verify(self.proposal("Two settled " + amount + " payments."))
+            self.assertTrue(result["passed"], result)
+        tools.evidence["ACCOUNT"]["payments"][0].update(currency="CAD", amount=1234.5)
+        self.assertTrue(tools.verify(self.proposal("Payment was 1,234.50 cad."))["passed"])
+
     def test_account_facts_cannot_be_contradicted(self):
         cases = [("acct_basic", "Your plan is Pro.", "account_plan"),
                  ("acct_basic", "Your plan supports exports.", "export_eligibility"),

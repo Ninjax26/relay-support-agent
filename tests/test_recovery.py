@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from supportops.deliveries import DeliveryRunner
 from supportops.jobs import JobRunner
-from supportops.recovery import ISSUER, WORKFLOW, recover
+from supportops.recovery import ISSUER, MAX_LAG, WORKFLOW, recover, recovery_status
 from supportops.store import Store
 from supportops.ticket_sandbox import HostedSandboxConnector
 
@@ -60,6 +60,33 @@ class RecoveryContract:
         sent = self.store.get(run)["ticket_delivery"]
         self.assertEqual((sent["state"], sent["attempts"]), ("delivered", 2))
 
+    def test_heartbeat_ages_and_recovery_after_delay(self):
+        server = runtime(self.store)
+        self.assertFalse(recovery_status(self.store)["healthy"])
+        run = server.jobs.submit(REQUEST, "test", user_id="alice")["id"]
+        self.assertFalse(recover(server))
+        self.store.decide(run, "approve", server.deliveries.connector.destination)
+        server.jobs.submit(REQUEST, "second", user_id="alice")
+        last = recovery_status(self.store)["last_success"]
+        with patch("supportops.recovery.time.time", return_value=last + MAX_LAG + 5):
+            late = recovery_status(self.store)
+            self.assertFalse(late["healthy"])
+            self.assertGreaterEqual(late["oldest_queued_seconds"], MAX_LAG)
+            self.assertGreaterEqual(late["delivery_lag_seconds"], MAX_LAG)
+            self.assertTrue(recover(server))
+            fresh = recovery_status(self.store)
+            self.assertTrue(fresh["healthy"])
+            self.assertEqual(fresh["max_completed_gap_seconds_48h"], MAX_LAG + 5)
+            self.assertEqual((fresh["delivery_lag_seconds"], fresh["oldest_queued_seconds"]), (0, 0))
+            self.assertEqual(server.deliveries.connector.sandbox.count(), 1)
+
+    def test_failed_pass_cannot_advance_heartbeat(self):
+        server = runtime(self.store)
+        with patch.object(server.deliveries, "run_one", side_effect=RuntimeError("unavailable")):
+            with self.assertRaises(RuntimeError):
+                recover(server)
+        self.assertIsNone(recovery_status(self.store)["last_success"])
+
     def test_cursor_unicode_and_workspace_isolation(self):
         for user in ("alice", "bob"):
             for key in ("first", "second"):
@@ -88,6 +115,23 @@ class RecoveryContract:
 
 
 class SQLiteRecovery(RecoveryContract, unittest.TestCase):
+    def test_health_returns_only_a_non_cached_signal(self):
+        try:
+            from app import create_app
+        except ImportError:
+            self.skipTest("Hosted dependencies are not installed")
+        server = runtime(self.store)
+        client = create_app(lambda: server).test_client()
+        url = "/api/recovery/health"
+        self.assertEqual(client.get(url).status_code, 503)
+        recover(server)
+        response = client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"status": "ok"})
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        with patch("supportops.recovery.time.time", return_value=int(time.time()) + MAX_LAG):
+            self.assertEqual(client.get(url).status_code, 503)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -105,8 +149,32 @@ class PostgresRecovery(RecoveryContract, unittest.TestCase):
         self.addCleanup(connection.close)
         connection.execute(f"CREATE SCHEMA {schema}")
         self.addCleanup(connection.execute, f"DROP SCHEMA {schema} CASCADE")
-        self.store = Store(database_url=make_conninfo(url, options=f"-c search_path={schema}"))
+        self.dsn = make_conninfo(url, options=f"-c search_path={schema}")
+        self.store = Store(database_url=self.dsn)
         self.addCleanup(self.store.postgres.pool.close)
+
+    def test_independent_worker_restarts_without_browser(self):
+        def worker(flag, expected=0):
+            result = subprocess.run(
+                [sys.executable, "scripts/recovery_worker.py", flag],
+                cwd=Path(__file__).resolve().parents[1],
+                env={"DATABASE_URL": self.dsn, "RELAY_PUBLIC_ORIGIN": "https://example.test"},
+                capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(result.returncode, expected, result.stderr)
+
+        worker("--check", expected=1)
+        run = self.store.enqueue(REQUEST, "isolated", user_id="alice")["id"]
+        worker("--once")
+        self.assertEqual(self.store.get(run)["status"], "awaiting_approval")
+        connector = HostedSandboxConnector(self.store)
+        self.assertEqual(connector.sandbox.count(), 0)
+        self.store.decide(run, "approve", connector.destination)
+        worker("--once")
+        worker("--once")
+        worker("--check")
+        self.assertEqual(self.store.get(run)["ticket_delivery"]["state"], "delivered")
+        self.assertEqual(connector.sandbox.count(), 1)
 
 
 @unittest.skipUnless(os.getenv("RELAY_PREVIOUS_SOURCE"), "Requires pinned prior checkout")

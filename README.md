@@ -61,7 +61,7 @@ Open **Workspace policies** to upload a UTF-8 text or Markdown file or paste a p
 
 Relay snapshots the selected policy library when a run is queued. Removing a policy affects future runs. Saved traces, retries, and resumed runs retain the original evidence.
 
-The browser starts processing each queued run and polls for saved progress. Reopening a case can restart a pending request. On the public deployment a [scheduled worker](docs/SCALING.md#hosted-recovery) also checks for queued investigations and approved deliveries twice an hour, even when the browser is closed. Review decisions and help-desk receipts are saved with the case.
+The browser starts processing each queued run and polls for saved progress. Reopening a case can restart a pending request. With the browser closed, [hosted recovery](docs/SCALING.md#hosted-recovery) relies on a best-effort GitHub Actions schedule targeting two passes per hour. Operators can run a separate persistent worker for more frequent recovery. Review decisions and help-desk receipts are saved with the case.
 
 ## Live AI mode
 

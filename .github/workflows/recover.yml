@@ -23,5 +23,9 @@ jobs:
           token=$(curl -fsS --max-time 15 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${ENDPOINT}" | jq -er .value)
           echo "::add-mask::$token"
-          curl -fsS --max-time 305 -X POST -H "Authorization: Bearer $token" "$ENDPOINT" |
-            jq -e 'select(.status == "ok")'
+          result=$(curl -fsS --max-time 305 -X POST -H "Authorization: Bearer $token" "$ENDPOINT")
+          jq -e '.status == "ok"' <<< "$result"
+          if jq -e '.late == true' <<< "$result"; then
+            echo "::error::Recovery succeeded after a gap or queue delay of at least 45 minutes. Check the independent worker."
+            exit 1
+          fi

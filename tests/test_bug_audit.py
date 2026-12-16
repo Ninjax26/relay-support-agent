@@ -84,6 +84,42 @@ class HostedAuditTests(unittest.TestCase):
         self.addCleanup(self.case.doCleanups)
         assert self.case.post("/api/session/register", {"username": "auditor", "password": "temporary review password"}).status_code == 200
 
+    def billing_draft(self):
+        from supportops.deliveries import DeliveryRunner
+        from supportops.ticket_sandbox import HostedSandboxConnector
+        runtime = self.case.runtime
+        runtime.deliveries = DeliveryRunner(runtime.store, HostedSandboxConnector(runtime.store))
+        run = self.case.post("/api/runs", {"message": "Duplicate charge on my invoice"}).get_json()
+        path = "/api/runs/" + run["id"]
+        ready = self.case.post(path + "/process", {}).get_json()
+        return path + "/decision", ready
+
+    def test_edited_money_checked_before_any_ticket_is_saved(self):
+        url, run = self.billing_draft()
+        store = self.case.runtime.store
+        for amount in ("usd 75", "75 CAD", "75.00 UsD", "1,075.00 CHF"):
+            response = self.case.post(url, {"decision": "approve", "edited_summary": f"Payment was {amount}."})
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(store.get(run["id"])["status"], "awaiting_approval")
+            self.assertEqual(store.metrics()["tickets"], 0)
+            self.assertEqual(store.metrics()["ticket_deliveries"], {})
+        valid = self.case.post(url, {"decision": "approve", "edited_summary": "Payment was 49.00 usd."})
+        self.assertEqual(valid.get_json()["ticket_delivery"]["state"], "delivered")
+
+    def test_approval_replay_compares_effective_text_in_both_orders(self):
+        edit = {"edited_summary": "Please contact our billing team for review."}
+        for first, other in ((edit, {}), ({}, edit)):
+            url, run = self.billing_draft()
+            base = {"decision": "approve", "expected_version": run["version"]}
+            saved = self.case.post(url, {**base, **first}).get_json()
+            replay = self.case.post(url, {**base, **first})
+            self.assertEqual(replay.get_json()["ticket_id"], saved["ticket_id"])
+            conflict = self.case.post(url, {**base, **other})
+            self.assertEqual(conflict.status_code, 409)
+            self.assertEqual(conflict.get_json()["current"], saved)
+            self.assertEqual(saved["ticket_delivery"]["state"], "delivered")
+        self.assertEqual(self.case.runtime.deliveries.connector.sandbox.count(), 2)
+
     def test_r04_retry_returns_the_original_run_even_if_the_ticket_changed(self):
         request = {"message": "", "zendesk_ticket": "17", "account_id": "acct_demo", "mode": "demo", "request_id": "stable-receipt"}
         link = {"ticket_id": "17", "subdomain": "example"}

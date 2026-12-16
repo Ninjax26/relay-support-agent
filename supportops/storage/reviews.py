@@ -8,6 +8,10 @@ from ..ticketing import validate_delivery_target, validate_payload, HOSTED_SANDB
 from .base import LeaseLost, StoreBase
 
 
+class ReviewConflict(ValueError):
+    """A different reply or decision has already been saved for this case."""
+
+
 class ReviewsMixin:
     def decide(self, run_id, decision, delivery_target=None, edited_summary=None, expected_version=None):
         if edited_summary is not None:
@@ -31,21 +35,24 @@ class ReviewsMixin:
             if run["status"] != "awaiting_approval":
                 expected = "approved" if decision == "approve" else "rejected"
                 if run["status"] != expected:
-                    raise ValueError("This run already has a different decision")
-                if edited_summary is not None and edited_summary != run.get("reviewed_summary", run["answer"]["summary"]):
-                    raise ValueError("A different reply has already been approved.")
+                    raise ReviewConflict("This case already has a different decision. Showing the saved decision.")
+                original = run["answer"]["summary"]
+                if decision == "approve" and (edited_summary or original) != run.get("reviewed_summary", original):
+                    raise ReviewConflict("A different reply has already been approved. Showing the saved reply.")
                 return self.get(run_id)
             if expected_version is not None and run.get("version") != expected_version:
                 # The reviewer decided on a version of the case that is no longer current.
                 raise ValueError("This case changed after you opened it. Review the latest version before deciding.")
-            if edited_summary is not None and edited_summary != run["answer"]["summary"]:
+            if decision == "approve":
                 from ..verification import check_proposal
-                proposal = {**run["answer"], "summary": edited_summary}
+                # Pending drafts may have been verified by an older release.
+                proposal = {**run["answer"], "summary": edited_summary or run["answer"]["summary"]}
                 evidence = {r["id"]: r for r in run["evidence"] if r["id"] in proposal["citations"]}
                 problems = check_proposal(proposal, evidence)
                 if problems:
                     raise ValueError(problems[0]["message"])
-                run["reviewed_summary"] = edited_summary
+                if proposal["summary"] != run["answer"]["summary"]:
+                    run["reviewed_summary"] = proposal["summary"]
             run["status"] = "approved" if decision == "approve" else "rejected"
             if decision == "approve":
                 ticket_id = "TKT-" + uuid.uuid4().hex[:8].upper()

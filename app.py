@@ -10,7 +10,7 @@ from supportops.api import ROUTES, RelayAPI, Request, Headers
 from supportops.auth import Accounts
 from supportops.google_login import GoogleLogin
 from supportops.jobs import JobRunner
-from supportops.recovery import recover, recovery_event, probe_recovery
+from supportops.recovery import recover, recovery_event, probe_recovery, recovery_status
 from supportops.store import Store
 from supportops.deliveries import DeliveryRunner
 from supportops.ticket_sandbox import HostedSandboxConnector
@@ -76,8 +76,18 @@ def create_app(runtime_factory=hosted_runtime):
             return probe_recovery()
         if event != "schedule":
             return {"error": "Unauthorized"}, 401
-        recover(runtime_factory())
-        return {"status": "ok"}
+        late = recover(runtime_factory())
+        return {"status": "ok", "late": bool(late)}
+
+    @app.get("/api/recovery/health")
+    def recovery_health():
+        # A public uptime monitor only needs the signal, never queue details.
+        try:
+            healthy = recovery_status(runtime_factory().store)["healthy"]
+        except Exception:
+            healthy = False
+        return ({"status": "ok" if healthy else "unhealthy"}, 200 if healthy else 503,
+                {"Cache-Control": "no-store"})
 
     def serve(route):
         try:

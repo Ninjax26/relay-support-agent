@@ -1,9 +1,15 @@
 // Small shared UI primitives: toasts, confirmation dialog, relative time, clipboard, skeletons.
 import { $, element } from './core.js';
 
-export function toast(message, kind = 'info', timeout = 3200) {
+export function toast(message, kind = 'info', timeout = 3200, action = null) {
   const item = element('div', undefined, 'toast toast-' + kind);
   item.append(element('span', message));
+  if (action) {
+    const button = element('button', action.label, 'secondary');
+    button.type = 'button';
+    button.onclick = () => { item.remove(); action.run(); };
+    item.append(button);
+  }
   const close = element('button', '✕', 'toast-close');
   close.type = 'button';
   close.setAttribute('aria-label', 'Dismiss notification');

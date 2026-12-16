@@ -161,8 +161,26 @@ const check = (name, fn) => results.push([name, fn]);
     const file = p.waitForEvent('download');
     await p.locator('#download-report').click();
     const md = require('node:fs').readFileSync(await (await file).path(), 'utf8');
+    assert.match(md, /## Approved reply/);
+    assert.doesNotMatch(md, /Suggested reply|still requires human review|review required/i);
+    assert.match(await p.locator('#agent-state details summary').textContent(), /approved/i);
     assert.match(md, /plan: Business/);
     assert.match(md, /locked: true/);
+  });
+
+  check('Reports follow draft, edited and rejected decisions', async () => {
+    const reports = await p.evaluate(async id => {
+      const {caseReport} = await import('/js/report.js');
+      const run = await (await fetch('/api/runs/' + id)).json();
+      return [caseReport(run), caseReport({...run,status:'approved',reviewed_summary:'Edited by reviewer.'}),
+        caseReport({...run,status:'rejected'})];
+    }, outage);
+    assert.match(reports[0], /## Suggested customer reply/);
+    assert.match(reports[0], /review required/);
+    assert.match(reports[1], /## Approved reply · edited by reviewer/);
+    assert.match(reports[1], /### Original agent draft/);
+    assert.match(reports[2], /## Rejected reply/);
+    for (const report of reports.slice(1)) assert.doesNotMatch(report, /still requires human review|review required/i);
   });
 
   check('R10 policy upload accepts 3,000 code points of emoji', async () => {
@@ -180,6 +198,23 @@ const check = (name, fn) => results.push([name, fn]);
     assert.equal(await p.locator('#policy-status').innerText(), '');
     await p.locator('#policy-file').setInputFiles({name: 'over.txt', mimeType: 'text/plain', buffer: Buffer.from(boundary + 'a')});
     await wait(() => /3,001/.test(document.querySelector('#policy-status').textContent));
+  });
+
+  check('Policy titles count symbols consistently for typing and filenames', async () => {
+    const title = p.locator('#policy-title');
+    for (const count of [100, 119, 120, 121]) {
+      const value = '📦'.repeat(count - 1) + 'é';
+      await title.fill(value);
+      assert.equal(await title.inputValue(), value);
+      assert.equal(await title.evaluate(node => node.validity.valid), count <= 120);
+    }
+    const filename = 'a'.repeat(119) + '📦';
+    await p.locator('#policy-file').setInputFiles({name: filename + '.md', mimeType:'text/markdown', buffer:Buffer.from('Test policy')});
+    await wait(() => document.querySelector('#policy-text').value === 'Test policy');
+    assert.equal(await title.inputValue(), filename);
+    assert.equal(await title.evaluate(node => node.validity.valid), true);
+    await p.locator('#save-policy').click();
+    await wait(value => document.querySelector('#policies').textContent.includes(value), filename);
   });
 
   check('R11 accented search finds the exact word', async () => {
@@ -239,6 +274,75 @@ const check = (name, fn) => results.push([name, fn]);
     await p.locator(`button[data-run="${outage}"]`).click();
     await p.locator(`button[data-run="${billing}"]`).click();
     await wait(() => document.querySelector('#run-context').textContent.includes('charged twice'));
+  });
+
+  check('A slow submission keeps the selected case and unsaved reply', async () => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await p.route('**/api/runs', async route => {
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({response});
+    });
+    try {
+      await p.locator('[data-scenario="login"]').click();
+      const start = p.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/api/runs'));
+      await p.locator('#run').click();
+      await start;
+      await open(outage);
+      await p.locator('#edit-reply').click();
+      await p.locator('#review-text').fill('Unsaved on original case');
+      release();
+      await p.getByRole('button', {name:'Open case', exact:true}).waitFor();
+      assert.equal(await p.locator('#history .selected').getAttribute('data-run'), outage);
+      assert.equal(await p.locator('#review-text').inputValue(), 'Unsaved on original case');
+      assert.ok(await p.locator('#review-text').isVisible());
+      await p.locator('#edit-reply').click();
+    } finally {
+      release();
+      await p.unroute('**/api/runs');
+    }
+  });
+
+  check('Older filtered queue entries stay visible after selection and refresh', async () => {
+    const count = await p.evaluate(async () => {
+      for (let i=0; i<18; i++) {
+        const res = await fetch('/api/runs', {method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({message:'Example case ' + i})});
+        if (res.status !== 202) throw new Error('Queue fixture ' + res.status);
+      }
+      return (await (await fetch('/api/runs?limit=100&q=a')).json()).items.length;
+    });
+    assert.ok(count > 20);
+    await p.locator('#queue-search').fill('a');
+    await p.locator('#more-history').click();
+    await wait(n => document.querySelectorAll('#history [data-run]').length === n, count);
+    const refreshed = p.waitForResponse(r => {
+      const url = new URL(r.url());
+      return url.pathname === '/api/runs' && url.searchParams.get('limit') === '40';
+    });
+    await open(outage);
+    await refreshed;
+    await wait(() => !document.querySelector('#more-history').disabled);
+    assert.equal(await p.locator('#history [data-run]').count(), count);
+    assert.equal(await p.locator('#history .selected').getAttribute('data-run'), outage);
+    await p.locator('#queue-search').fill('503');
+    await wait(() => document.querySelectorAll('#history [data-run]').length === 1);
+  });
+
+  check('A conflicting approval shows the saved text and no success toast', async () => {
+    const text = 'The service team should review this issue.';
+    const result = await p.evaluate(async ({id,text}) => {
+      const res = await fetch('/api/runs/' + id + '/decision', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({decision:'approve',edited_summary:text})});
+      return res.status;
+    }, {id:outage, text});
+    assert.equal(result, 200);
+    await p.locator('#approve').click();
+    await wait(() => document.querySelector('#feedback').textContent.includes('different reply'));
+    assert.equal(await p.locator('#answer').innerText(), text);
+    assert.equal(await p.locator('#result-state').innerText(), 'Approved');
+    assert.equal(await p.locator('#toasts .toast-success').filter({hasText:'Approved'}).count(), 0);
   });
 
   let failed = 0;

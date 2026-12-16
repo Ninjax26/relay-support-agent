@@ -2,10 +2,13 @@ import { $, active, activeRequests, api, delivering, element, feedback, loadStat
 import { render } from './render.js';
 import { relativeTime, skeletonLines } from './ui.js';
 
+const PAGE_SIZE = 20;
+let loadedPages = 1;
+
 export async function history(append=false) {
   if (append && !state.nextCursor) return;
   const request = ++state.queueRequest;
-  const params = new URLSearchParams({limit: '20'});
+  const params = new URLSearchParams();
   const status = $('queue-status').value;
   const query = $('queue-search').value.trim();
   if (status) params.set('status', status);
@@ -21,10 +24,23 @@ export async function history(append=false) {
     }));
   }
   try {
-    const page = await api('/api/runs?' + params);
-    if (request !== state.queueRequest) return;
-    if (!append) $('history').replaceChildren();
-    for (const run of page.items) {
+    // Rebuild the loaded range atomically. The API caps a single request at 100.
+    const list = $('history');
+    const items = [];
+    const target = (append ? 1 : loadedPages) * PAGE_SIZE;
+    let cursor;
+    do {
+      params.set('limit', Math.min(100, target - items.length));
+      const page = await api('/api/runs?' + params);
+      if (request !== state.queueRequest) return;
+      items.push(...page.items);
+      cursor = page.next_cursor;
+      if (cursor) params.set('before', cursor);
+    } while (cursor && items.length < target);
+    const scroll = list.scrollTop;
+    const focused = list.contains(document.activeElement) ? document.activeElement.dataset.run : null;
+    const fragment = document.createDocumentFragment();
+    for (const run of items) {
       const button = element('button');
       button.dataset.run = run.id;
       button.classList.toggle('selected', run.id === state.current?.id);
@@ -34,10 +50,18 @@ export async function history(append=false) {
       button.append(element('span', run.message.slice(0,70) + (run.message.length > 70 ? '…' : ''), 'issue'), meta, pill(status));
       if (run.risk) button.append(element('span', '⚑ Injection signal', 'risk'));
       button.onclick = () => watch(run.id).catch(error => feedback(error.message,true));
-      $('history').append(button);
+      fragment.append(button);
     }
-    if (!append) loadStats();
-    state.nextCursor = page.next_cursor;
+    if (append) {
+      loadedPages++;
+      list.append(fragment);
+    } else {
+      list.replaceChildren(fragment);
+      if (focused) [...list.children].find(node => node.dataset.run === focused)?.focus({preventScroll:true});
+      list.scrollTop = scroll;
+      loadStats();
+    }
+    state.nextCursor = cursor;
     $('more-history').hidden = !state.nextCursor;
     $('queue-feedback').textContent = $('history').childElementCount ? '' :
       (query || status ? 'No cases match your search.' : 'No investigations yet.');
@@ -50,6 +74,7 @@ export async function history(append=false) {
 export function refreshQueue() {
   clearTimeout(state.queueTimer);
   state.queueRequest++;
+  loadedPages = 1;
   state.nextCursor = null;
   $('history').replaceChildren();
   $('more-history').hidden = true;
@@ -119,7 +144,7 @@ export async function watch(id) {
     else if (delivering(run)) feedback('Approval saved. Delivering the ticket to the help desk…');
     else {
       source.close(); state.activeStream=null;
-      feedback(run.status==='cancelled'?'Investigation cancelled. No review ticket was created.':run.error || (run.ticket_delivery?.state==='failed'?'Ticket delivery failed. Approval is saved.':'Investigation saved. Review the evidence before approving.'),!!run.error || run.ticket_delivery?.state==='failed');
+      feedback(run.status==='cancelled'?'Investigation cancelled. No review ticket was created.':run.error || (run.ticket_delivery?.state==='failed'?'Ticket delivery failed. Approval is saved.':['approved','rejected'].includes(run.status)?'Review decision saved.':'Investigation saved. Review the evidence before approving.'),!!run.error || run.ticket_delivery?.state==='failed');
       history().catch(error=>feedback(error.message,true));
     }
   };

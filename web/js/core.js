@@ -29,7 +29,9 @@ export async function api(path, body) {
   const result = await response.json();
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith('/api/session/') && !$('app').hidden) location.reload();
-    throw new Error(result.error || 'Request failed');
+    const error = new Error(result.error || 'Request failed');
+    if (response.status === 409) error.current = result.current;
+    throw error;
   }
   return result;
 }

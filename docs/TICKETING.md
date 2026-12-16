@@ -6,6 +6,8 @@ Relay can deliver approved review proposals over HTTP to an isolated local ticke
 
 The public app uses a hosted sandbox receiver with its own ticket table in PostgreSQL. After approval, the saved delivery job carries the proposed reply, rationale, citation IDs and excerpts of the cited records. The browser shows the sandbox ticket ID on the saved case.
 
+An approval retry must match the saved reply. Omitting the edit selects the original draft. Identical retries return the existing ticket. A conflicting decision or reply returns HTTP 409 with the saved case so the reviewer can inspect the accepted text. Relay verifies the reply again before the first approval, including drafts saved by older versions.
+
 Approval and delivery commit separately. The hosted request makes the first delivery attempt, and an authorized browser poll can continue a pending or interrupted delivery. The owner can retry a failed delivery from the case. The sandbox returns the original ID when the same approved payload is received again. The HTTP integration below remains available for local development.
 
 ## Start the integrated workspace

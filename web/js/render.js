@@ -1,4 +1,5 @@
 import { $, active, api, element, state, statusLabel } from './core.js';
+import { reviewLabels } from './report.js';
 import { renderDiff, wordDiff } from './diff.js';
 import { closeDrawer, openEvidence, sourceKind, sourceTitle } from './drawer.js';
 import { skeletonLines } from './ui.js';
@@ -28,8 +29,8 @@ export function render(run) {
   renderPipeline(run);
   $('result-meta').textContent=`${run.mode.toUpperCase()} · ${run.trace.length} TOOL CALLS · ${run.duration_ms} MS · ${run.usage.input_tokens+run.usage.output_tokens} TOKENS`;
   $('run-context').textContent=`${run.account_id}${run.policy_count ? ' · ' + run.policy_count + ' workspace ' + (run.policy_count === 1 ? 'policy' : 'policies') : ''}${run.resume_count?' · Resumed '+run.resume_count+' time(s)':''}${run.retry_of?' · Retry of '+run.retry_of.slice(0,8):''} — ${run.message}`;
-  $('reply-heading').textContent = run.status === 'approved' ? (run.reviewed_summary ? 'Approved reply · edited by reviewer' : 'Approved reply')
-    : run.status === 'rejected' ? 'Rejected reply' : run.answer ? 'Suggested customer reply'
+  const reviewText = reviewLabels(run);
+  $('reply-heading').textContent = run.answer ? reviewText.reply
     : active(run) ? 'Investigation progress' : 'Investigation stopped';
   const waiting = !run.answer && active(run);
   $('answer').classList.toggle('loading', waiting);
@@ -95,12 +96,12 @@ export function render(run) {
       run.plan.missing_information.forEach(info=>agentState.append(element('p',info)));
     }
     const review=element('details');
-    review.append(element('summary',run.verification?.passed ? 'Evidence checks passed · review required' : run.verification ? 'Draft needs correction · inspect feedback' : 'Verification not available'));
+    review.append(element('summary', reviewText.verification));
     const checks=element('ul','', 'check-list');
     (run.verification?.checks || []).forEach(check=>checks.append(element('li',check,'check-pass')));
     (run.verification?.issues || []).forEach(issue=>checks.append(element('li',issue,'check-fail')));
     review.append(checks);
-    review.append(element('p',run.verification?.limitation || ''));
+    review.append(element('p',reviewText.limitation));
     agentState.append(review);
   } else {
     agentState.append(element('p',active(run)?'The investigation plan will appear after the first saved step.':'No plan was recorded for this run.'));

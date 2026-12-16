@@ -14,17 +14,28 @@ $('investigate-form').onsubmit=async event=>{
   if (!$('policy-choice').hidden && $('use-policies').checked) request.use_policies = true;
   if (request.account_id === 'workspace_invoice') request.invoice_id = $('invoice-id').value.trim();
   if (!$('pilot-helpdesk').hidden && $('zendesk-ticket').value.trim()) request.zendesk_ticket = $('zendesk-ticket').value.trim();
+  const generation = state.watchGeneration;
+  const stillSelected = () => generation === state.watchGeneration;
   const fingerprint=JSON.stringify(request);
   if(!state.pendingSubmission || state.pendingSubmission.fingerprint!==fingerprint) state.pendingSubmission={fingerprint,id:crypto.randomUUID()};
   try {
     const run=await api('/api/runs',{...request,request_id:state.pendingSubmission.id});
     state.pendingSubmission=null;
     processRun(run);
-    render(run);
-    if (window.matchMedia('(max-width: 760px)').matches) $('result-state').scrollIntoView({block:'start'});
-    watch(run.id).catch(error=>feedback(error.message,true));
+    if (stillSelected()) {
+      render(run);
+      if (window.matchMedia('(max-width: 760px)').matches) $('result-state').scrollIntoView({block:'start'});
+      watch(run.id).catch(error=>feedback(error.message,true));
+    } else {
+      toast('New investigation saved to the queue.', 'success', 8000, {
+        label: 'Open case', run: () => watch(run.id).catch(error => feedback(error.message, true))
+      });
+    }
     await history();
-  } catch(error) { feedback(error.message,true); }
+  } catch(error) {
+    if (stillSelected()) feedback(error.message, true);
+    else toast('Submission failed. ' + error.message, 'error');
+  }
   finally { $('run').disabled=false; $('run').replaceChildren(document.createTextNode('Investigate issue'),element('span','↗')); }
 };
 // A response can arrive after the reviewer has already selected another case.
@@ -107,7 +118,13 @@ export async function decide(decision, target = reviewTarget()) {
     if(delivering(run) && showing())watch(run.id).catch(error=>feedback(error.message,true));
   }
   catch(error) {
-    if (showing()) { feedback(error.message,true); render(state.current); }
+    if (error.current?.id === target.id) {
+      if (showing()) {
+        render(error.current);
+        feedback(error.message, true);
+      } else toast('Decision conflict on ' + label + '. Check the saved reply.', 'error');
+      await history();
+    } else if (showing()) { feedback(error.message,true); render(state.current); }
     else toast(`Decision on “${label}” was not saved: ${error.message}`, 'error');
   }
   finally { decisionsInFlight.delete(target.id); }

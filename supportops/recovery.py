@@ -1,6 +1,7 @@
 """Bounded recovery of abandoned hosted jobs and approved ticket deliveries."""
 import os
 import time
+from datetime import datetime
 from functools import lru_cache
 
 ISSUER = "https://token.actions.githubusercontent.com"
@@ -34,15 +35,62 @@ def recovery_event(authorization, origin):
     return claims.get("event_name")
 
 
+MAX_LAG = 45 * 60
+WINDOW = 48 * 60 * 60
+
+
+def _backlog(db, now):
+    # Use the last enqueue timestamp for resumed investigations. Delivery age
+    # starts at approval, including any time spent waiting for retry backoff.
+    queued = db.execute("""SELECT MIN(COALESCE(json_extract(runs.payload,'$.updated_at'), runs.created_at))
+                           FROM jobs JOIN runs ON jobs.run_id=runs.id WHERE jobs.state='queued'""").fetchone()[0]
+    delivery = db.execute("""SELECT MIN(t.created_at) FROM ticket_deliveries d
+                             JOIN tickets t ON d.ticket_id=t.id WHERE d.state IN ('pending','sending')""").fetchone()[0]
+
+    def age(value):
+        return max(0, int(now - datetime.fromisoformat(value).timestamp())) if value else 0
+
+    return age(queued), age(delivery)
+
+
+def recovery_status(store):
+    """For operators only. No identifiers, case text, credentials or customer labels."""
+    now = int(time.time())
+    with store.connect() as db:
+        last = db.execute("SELECT MAX(completed_at) FROM recovery_passes").fetchone()[0]
+        gap = db.execute("SELECT MAX(gap_seconds) FROM recovery_passes WHERE completed_at>=?",
+                         (now - WINDOW,)).fetchone()[0]
+        queued, delivery = _backlog(db, now)
+    age = max(0, now - last) if last is not None else None
+    healthy = age is not None and max(age, queued, delivery) < MAX_LAG
+    return {"healthy": healthy, "last_success": last, "heartbeat_age_seconds": age,
+            "oldest_queued_seconds": queued, "delivery_lag_seconds": delivery,
+            "max_completed_gap_seconds_48h": gap}
+
+
 def recover(runtime):
     # Reserve most of the function budget for the last job claimed.
+    store = runtime.jobs.store
     started = time.monotonic()
+    with store.connect() as db:
+        queued, delivery = _backlog(db, time.time())
     for _ in range(12):
         if time.monotonic() - started >= 30 or not runtime.deliveries.run_one():
             break
     for _ in range(12):
         if time.monotonic() - started >= 35 or not runtime.jobs.run_one(concurrency_limit=runtime.jobs.workers):
             break
+
+    # Only completed passes count. Concurrent wake-ups in one second share a tick.
+    with store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        now = int(time.time())
+        last = db.execute("SELECT MAX(completed_at) FROM recovery_passes").fetchone()[0]
+        gap = max(0, now - last) if last is not None else None
+        db.execute("""INSERT INTO recovery_passes (completed_at,gap_seconds,queued_seconds,delivery_seconds)
+                      VALUES (?,?,?,?) ON CONFLICT (completed_at) DO NOTHING""", (now, gap, queued, delivery))
+        db.execute("DELETE FROM recovery_passes WHERE completed_at<?", (now - 2 * WINDOW,))
+    return max(gap or 0, queued, delivery) >= MAX_LAG
 
 
 def probe_recovery():

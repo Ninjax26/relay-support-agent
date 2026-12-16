@@ -81,7 +81,8 @@
           <label for="policy-file">Policy file (.txt or .md)</label>
           <input id="policy-file" type="file" accept=".txt,.md,.markdown,text/plain,text/markdown">
           <label for="policy-title">Policy title</label>
-          <input id="policy-title" type="text" maxlength="120" required>
+          <input id="policy-title" type="text" aria-describedby="policy-title-hint" required>
+          <p id="policy-title-hint" class="field-hint">Up to 120 characters</p>
           <label for="policy-text">Policy text</label>
           <textarea id="policy-text" rows="4" aria-describedby="policy-limit policy-count-chars" required></textarea><p id="policy-count-chars" class="field-hint char-count" aria-live="polite">0 / 3,000 characters</p>
           <p id="policy-limit" class="field-hint">Up to 3,000 characters per policy. Use sample content and omit secrets or customer data.</p>

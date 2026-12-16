@@ -14,6 +14,9 @@ class ComparisonTests(unittest.TestCase):
             root = Path(directory)
             baseline = measure(root)
             self.assertEqual(baseline["completed"], 46)
+            self.assertEqual(baseline["passed"], 46)
+            policy = next(row for row in baseline["results"] if row["case_id"] == "pilot-policy")
+            self.assertIn("purchase-order reference", policy["run"]["answer"]["summary"])
             partial = {**baseline, "mode": "live", "results": baseline["results"][:2], "completed": 2}
             (root / "live.json").write_text(json.dumps(partial))
             result = compare(root)

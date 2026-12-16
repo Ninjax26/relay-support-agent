@@ -20,6 +20,7 @@ from .auth import Throttled
 from .google_login import CALLBACK_PATH, GoogleLoginError
 from .retrieval import configured_mode
 from .store import QueueFull
+from .storage.reviews import ReviewConflict
 from .stripe_sandbox import configured_invoices
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -429,9 +430,12 @@ class RelayAPI:
                 request["use_policies"] = True
             return json_response(202, jobs.submit(request, body.get("request_id", uuid.uuid4().hex), retry_of=run_id, user_id=user_id))
         if action == "decision":
-            run = store.decide(run_id, body.get("decision"), edited_summary=body.get("edited_summary"),
-                               delivery_target=deliveries.connector.destination if deliveries else None,
-                               expected_version=body.get("expected_version"))
+            try:
+                run = store.decide(run_id, body.get("decision"), edited_summary=body.get("edited_summary"),
+                                   delivery_target=deliveries.connector.destination if deliveries else None,
+                                   expected_version=body.get("expected_version"))
+            except ReviewConflict as exc:
+                return json_response(409, {"error": str(exc), "current": store.get(run_id)})
             return json_response(200, self.process_ticket(run))
         return json_response(404, {"error": "Not found"})
 

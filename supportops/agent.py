@@ -8,6 +8,7 @@ import ssl
 import time
 import urllib.error
 import urllib.request
+from .verification import billing_requirements
 from .tools import Tools, ToolError, definitions
 from .checkpoints import make_binding, pack_state, validate_state, restore_tools, resumable, active_elapsed_ms
 
@@ -205,14 +206,21 @@ def demo_calls(message, tools):
         yield "search_knowledge", {"query": doc["title"]}
     refs = [ref for ref in refs if ref in tools.evidence]
     flagged = {flag["source"] for flag in tools.risk_flags}
-    workspace_ref = next((ref for ref in tools.evidence if ref.startswith("POL-") and ref not in flagged), None)
-    if workspace_ref:
+    # Use the policy matched against the issue, not incidental playbook search results.
+    workspace_ref = tools.issue_policy[0]["id"] if tools.issue_policy else None
+    policy_note = ""
+    if workspace_ref in tools.evidence and workspace_ref not in flagged:
         refs.append(workspace_ref)
+        required = billing_requirements({workspace_ref: tools.evidence[workspace_ref]}) if action == "billing_review" else {}
+        if required:
+            summary += "".join(f" Please provide the {label} before billing review." for label in required)
+        else:
+            policy_note = " Check the cited workspace policy manually. Its instructions were not applied automatically."
     missing_information = []
     if "Please" in summary:
         missing_information = [summary[summary.index("Please"):]]
     yield "update_plan", {"objective": "Prepare " + action.replace("_", " "), "steps": ["Evidence collected: " + ", ".join(refs), "Verify the customer reply and proposed review action", "Request human approval"], "missing_information": missing_information}
-    proposal = {"summary": summary, "citations": refs, "action": action, "reason": "Human review is required before any customer-impacting action."}
+    proposal = {"summary": summary, "citations": refs, "action": action, "reason": "Human review is required before any customer-impacting action." + policy_note}
     yield "verify_case", proposal
     yield "complete_case", proposal
 

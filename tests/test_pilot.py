@@ -47,6 +47,17 @@ class PilotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.decide(run["id"], "approve", connector.destination, "Something else")
 
+    def test_legacy_draft_is_rechecked_before_approval(self):
+        case = investigate("Duplicate charge", "sample_a")
+        case["answer"]["summary"] = "Your payment was 75 CAD."
+        run = self.store.save(case)
+        connector = HostedSandboxConnector(self.store)
+        with self.assertRaises(ValueError):
+            self.store.decide(run["id"], "approve", connector.destination)
+        self.assertEqual(self.store.get(run["id"])["status"], "awaiting_approval")
+        self.assertFalse(DeliveryRunner(self.store, connector).run_one())
+        self.assertEqual(connector.sandbox.count(), 0)
+
     def test_scope_and_empty_configuration(self):
         with patch.object(pilot, "ticket_request") as zendesk, patch.object(pilot, "invoice_evidence") as stripe:
             for user in (None, "other"):

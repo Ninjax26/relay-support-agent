@@ -19,6 +19,35 @@ LIMITATION = ("Rule-based consistency checks cover recognized English claims in 
               "are not verified. A passing result still requires human review.")
 
 
+CODES = r"USD|EUR|GBP|INR|CAD|AUD|JPY|CHF|CNY"
+SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP", "₹": "INR"}
+AMOUNT = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+MONEY = re.compile(
+    rf"(?:\b({CODES})|([{''.join(SYMBOLS)}]))\s*({AMOUNT})\b"
+    rf"|(?<![\w.,-])({AMOUNT})\s*({CODES})\b", re.I)
+
+
+def money_value(match):
+    currency = SYMBOLS[match[2]] if match[2] else (match[1] or match[5]).upper()
+    return currency, Decimal((match[3] or match[4]).replace(",", ""))
+
+
+def billing_requirements(evidence):
+    """Translate only supported affirmative clauses into fixed, safe questions."""
+    questions = {}
+    for ref, doc in evidence.items():
+        if not ref.startswith("POL-"):
+            continue
+        for sentence in re.split(r"[.!?;\n]", doc.get("text", "")):
+            for pattern, label in ((r"purchase[ -]order (?:reference|number|id)", "purchase-order reference"),
+                                   (r"billing month", "billing month")):
+                if re.fullmatch(rf"\s*(?:for (?:a )?duplicate charge,?\s+)?(?:ask for|request) "
+                                rf"(?:(?:the|a|your) )?{pattern}(?: before billing review| for a duplicate charge)?\s*",
+                                sentence, re.I):
+                    questions.setdefault(label, []).append(ref)
+    return questions
+
+
 def check_proposal(proposal, evidence):
     """Return actionable failures using ONLY records cited by this proposal."""
     findings = []
@@ -34,6 +63,14 @@ def check_proposal(proposal, evidence):
     def fail(code, field, claim, source, message):
         findings.append({"code": code, "field": field, "claim": claim,
                          "evidence": source, "message": f"{field}: {message}"})
+
+    if proposal.get("action") == "billing_review":
+        for label, sources in billing_requirements(evidence).items():
+            term = r"purchase[ -]order (?:reference|number|id)" if label.startswith("purchase") else label
+            request = rf"\b(?:share|provide|send|confirm|include)\s+(?:(?:your|the|a) )?{term}\b"
+            if not any(not negated(proposal["summary"], m.start())
+                       for m in re.finditer(request, proposal["summary"], re.I)):
+                fail("workspace_requirement", "summary", label, sources, f"Ask for the {label} before billing review.")
 
     cited_text = json.dumps(evidence).lower()
     for field in ("summary", "reason"):
@@ -87,9 +124,8 @@ def check_proposal(proposal, evidence):
             # Compare money with the same invoice, never an unrelated payment.
             mentioned = set(re.findall(r"\b(?:INV-[a-z0-9]+|in_[a-z0-9]+)\b", clause, re.I))
             scoped = [p for p in payments if not mentioned or p["invoice"].upper() in {v.upper() for v in mentioned}]
-            for match in re.finditer(r"\b(USD|EUR|GBP|INR|CAD|AUD|JPY|CHF|CNY)\s*(\d+(?:,\d{3})*(?:\.\d+)?)\b|([$€£])\s*(\d+(?:,\d{3})*(?:\.\d+)?)\b|\b(\d+(?:\.\d+)?)\s*(USD|EUR|GBP)\b", clause):
-                currency = match[1] or {"$": "USD", "€": "EUR", "£": "GBP"}.get(match[3]) or match[6]
-                amount = Decimal((match[2] or match[4] or match[5]).replace(",", ""))
+            for match in MONEY.finditer(clause):
+                currency, amount = money_value(match)
                 valid = {(p["currency"], Decimal(str(p["amount"]))) for p in scoped}
                 if stripe_invoice and re.search(r"\b(?:overpayment|overpaid|excess amount)\b", lower):
                     invoice_in_scope = not mentioned or account["invoice"].upper() in {v.upper() for v in mentioned}
@@ -104,12 +140,14 @@ def check_proposal(proposal, evidence):
                     fail("payment", field, match[0], ["ACCOUNT"], "Payment amount/currency is unsupported by the cited account ledger for this invoice. Use the observed values or omit the amount.")
             paid_status = r"(?:(?:full )?paid|settled)" if stripe_invoice else "settled"
             payment_term = r"(?:payments?|allocations?)" if stripe_invoice else "payments?"
-            count = re.search(rf"\b(one|two|three|four|five|\d+)\s+{paid_status}\s+(?:(USD|EUR|GBP)\s+(\d+(?:\.\d+)?)\s+)?{payment_term}\b", clause, re.I)
+            count = re.search(rf"\b(one|two|three|four|five|\d+)\s+{paid_status}\s+"
+                              rf"(?:(?P<money>{MONEY.pattern})\s+)?{payment_term}\b", clause, re.I)
             settled = [p for p in scoped if p["state"] == "settled"]
             if count:
                 number = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}.get(count[1].lower())
                 number = int(count[1]) if number is None else number
-                counted = [p for p in settled if not count[2] or (p["currency"] == count[2].upper() and Decimal(str(p["amount"])) == Decimal(count[3]))]
+                paid = money_value(MONEY.fullmatch(count["money"])) if count["money"] else None
+                counted = [p for p in settled if not paid or (p["currency"], Decimal(str(p["amount"]))) == paid]
                 if stripe_invoice and "full paid" in count[0].lower():
                     counted = [p for p in counted if p["amount_minor"] == account["invoice_amount_minor"]]
                 if not account or number != len(counted):

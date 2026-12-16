@@ -1,5 +1,19 @@
 // Markdown case report for sharing a reviewed investigation outside Relay.
+export function reviewLabels(run) {
+  const approved = run.status === 'approved';
+  const rejected = run.status === 'rejected';
+  const reply = approved ? (run.reviewed_summary ? 'Approved reply · edited by reviewer' : 'Approved reply')
+    : rejected ? 'Rejected reply' : 'Suggested customer reply';
+  const decision = approved ? 'approved' : rejected ? 'rejected' : 'review required';
+  const verification = run.verification?.passed ? 'Evidence checks passed · ' + decision
+    : run.verification ? 'Draft needs correction · inspect feedback' : 'Verification not available';
+  let limitation = run.verification?.limitation || '';
+  if (approved || rejected) limitation = limitation.replace('A passing result still requires human review.', '').trim();
+  return {reply, verification, limitation};
+}
+
 export function caseReport(run) {
+  const labels = reviewLabels(run);
   const lines = [`# Relay investigation ${run.id.slice(0, 8)}`, '',
     `- **Status:** ${run.status.replaceAll('_', ' ')}`, `- **Account:** ${run.account_id}`, `- **Mode:** ${run.mode}`,
     `- **Created:** ${run.created_at || ''}`, `- **Tool calls:** ${run.trace.length}`, '', '## Customer issue', '', run.message, ''];
@@ -10,7 +24,7 @@ export function caseReport(run) {
   }
   if (run.answer) {
     lines.push('## Proposed action', '', `**${run.answer.action.replaceAll('_', ' ')}** — ${run.answer.reason}`, '',
-      run.reviewed_summary ? '## Approved reply (edited by reviewer)' : '## Suggested reply', '', run.reviewed_summary || run.answer.summary, '');
+      '## ' + labels.reply, '', run.reviewed_summary || run.answer.summary, '');
     if (run.reviewed_summary) lines.push('### Original agent draft', '', run.answer.summary, '');
     lines.push('## Cited evidence', '');
     for (const id of run.answer.citations) {
@@ -21,9 +35,9 @@ export function caseReport(run) {
     lines.push('');
   }
   if (run.verification) {
-    lines.push('## Verification', '', run.verification.passed ? 'Evidence checks passed.' : 'Evidence checks failed:', '');
+    lines.push('## Verification', '', labels.verification, '');
     for (const issue of run.verification.issues || []) lines.push(`- ${issue}`);
-    lines.push('', `> ${run.verification.limitation}`, '');
+    lines.push('', `> ${labels.limitation}`, '');
   }
   if (run.ticket_id) lines.push('## Decision', '', `Ticket ${run.ticket_id}${run.ticket_delivery?.external_id ? ' · help desk ' + run.ticket_delivery.external_id : ''}`, '');
   lines.push('## Trace', '');

@@ -16,7 +16,8 @@ Before a proposal reaches human review, `verify_case` checks both the customer r
 | Area | Comparison |
 | --- | --- |
 | Identifiers | Invoice IDs must occur in cited account payments; incident IDs must occur in cited service records. Matching ignores case. Playbook text cannot establish an observed invoice or incident. |
-| Money | Recognized currency-prefixed/suffixed amounts and dollar/euro/pound symbols must match ledger values. An explicit invoice limits the comparison to that invoice. Explicit totals use settled payments in that scope. |
+| Money | Amounts must match the ledger in both value and currency. Relay recognizes USD, EUR, GBP, INR, CAD, AUD, JPY, CHF and CNY before or after a number, ignoring case. It also accepts $, €, £ and ₹ prefixes, comma-grouped thousands and decimal points. An explicit invoice limits the comparison to that invoice. Explicit totals use settled payments in that scope. |
+| Billing prerequisites | For billing review, supported requests in cited workspace policies require a matching question in the reply. The demo can request a purchase-order reference or billing month using fixed wording. Other instructions require manual interpretation. |
 | Payment counts | Recognized settled-payment counts must match the ledger; a stated currency and amount restrict the counted rows. Recognized duplicate assertions/denials are compared with settled invoice counts. |
 | Account | Recognized current plan and account-lock assertions must match the cited account record. |
 | Export eligibility | Recognized eligibility statements require ACCOUNT and KB-104; the fixture policy permits Pro and Business. |
