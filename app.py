@@ -12,8 +12,8 @@ from supportops.google_login import GoogleLogin
 from supportops.jobs import JobRunner
 from supportops.recovery import DAILY_INTERVAL, recover, recovery_event, probe_recovery, recovery_status
 from supportops.store import Store
-from supportops.deliveries import DeliveryRunner
-from supportops.ticket_sandbox import HostedSandboxConnector
+from supportops.connectors.deliveries import DeliveryRunner
+from supportops.connectors.ticket_sandbox import HostedSandboxConnector
 
 _runtime = None
 _runtime_lock = threading.Lock()

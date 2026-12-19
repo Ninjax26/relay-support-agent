@@ -17,6 +17,8 @@
     <a class="brand" href="/" aria-label="Relay home"><span class="brand-mark">↗</span> relay<span class="brand-dot">.</span></a>
     <h1 id="auth-title">Sign in to Relay</h1>
     <p class="muted">Investigate support cases and save your work in a private workspace.</p>
+    <div class="guest-cta"><button id="guest-start" class="primary guest-button" type="button">Try it now as a guest <span aria-hidden="true">→</span></button><p class="field-hint">No sign-up. A private demo workspace for 24 hours.</p></div>
+    <p class="auth-divider">or sign in to keep your cases</p>
     <div id="google-auth" hidden>
       <button id="google-login" class="google-login" type="button" aria-label="Sign in with Google">
         <img src="/google-sign-in.png" width="180" height="40" alt="">
@@ -57,6 +59,7 @@
 </aside>
 <main id="workspace">
   <header class="topbar"><span>WORKSPACE / INVESTIGATIONS</span><div class="workspace-actions"><button id="palette-open" class="icon-button palette-hint" type="button" aria-label="Open command palette"><span aria-hidden="true">⌘K</span><span class="palette-label">Search &amp; commands</span></button><button id="theme-toggle" class="icon-button theme-toggle" type="button" data-theme-toggle><span class="theme-icon" aria-hidden="true"></span></button><span class="mode-tag" id="mode-tag">DETERMINISTIC DEMO</span><button id="sign-out" class="secondary" hidden>Sign out</button></div></header>
+  <p id="guest-banner" class="guest-banner" hidden role="note"><strong>Guest workspace.</strong> You are using the scripted demo agent; cases stay for 24 hours. Try a scenario on the left, then approve or reject the proposal.</p>
   <section class="intro"><div><p class="eyebrow orange">FROM CUSTOMER ISSUE TO CLEAR NEXT STEP</p><h1>Evidence first. Action with approval.</h1><p class="intro-copy">A support agent that investigates, cites its sources, and knows when to hand the decision to you.</p></div>
     <dl class="stats" id="stats" aria-label="Workspace summary"><div><dt>Cases</dt><dd id="stat-total">0</dd></div><div class="stat-review"><dt>Needs review</dt><dd id="stat-review">0</dd></div><div class="stat-approved"><dt>Approved</dt><dd id="stat-approved">0</dd></div><div class="stat-rejected"><dt>Rejected</dt><dd id="stat-rejected">0</dd></div></dl></section>
   <section id="workflow" class="workflow" hidden aria-labelledby="workflow-title"><h2 id="workflow-title">Inside an investigation</h2><ol><li><strong>Retrieve</strong><p>Find relevant playbooks and attach them as evidence. Live search can combine keyword matches with meaning-based matches.</p></li><li><strong>Investigate</strong><p>The live model records a checklist, chooses scoped read tools, and revises its plan after observations.</p></li><li><strong>Propose</strong><p>Check the draft against evidence requirements. Fix failed checks before saving the reply and proposal.</p></li><li><strong>Review</strong><p>You approve or reject. Approval creates one local review ticket; it does not issue a refund or change an account.</p></li></ol><p class="muted">Demo mode uses a deterministic planner. Live mode uses an LLM. Both share the same tools and approval boundary.</p></section>
@@ -102,7 +105,7 @@
         <div class="decision-buttons"><button class="secondary" id="edit-reply" type="button">Edit reply</button><button class="primary" id="approve">Approve review ticket ↗</button><button class="secondary" id="reject">Reject proposal</button></div><button id="retry-ticket" class="secondary" type="button" hidden>Retry ticket delivery</button><p id="decision-status" role="status"></p></div><button class="secondary" id="resume-run" hidden>Resume investigation ↗</button><button class="secondary" id="cancel-run" hidden>Cancel investigation</button><button class="secondary" id="retry-run" hidden>Retry as a new investigation ↗</button><button class="export" id="download">Download investigation JSON ↓</button></div>
     </section>
   </div>
-  <section id="trace-section" class="trace-section" hidden><div class="trace-header"><div><p class="eyebrow">03 / EXECUTION TRACE</p><h2>The work behind the answer.</h2></div><span id="trace-count" class="small-label"></span></div><div id="trace"></div></section>
+  <section id="trace-section" class="trace-section" hidden><div class="trace-header"><div><p class="eyebrow">03 / EXECUTION TRACE</p><h2>The work behind the answer.</h2></div><span id="trace-count" class="small-label"></span></div><dl id="run-cost" class="run-cost" aria-label="Time and cost for this investigation"></dl><div id="trace"></div></section>
   <footer><span>RELAY / SUPPORT OPERATIONS</span><span>Bounded tool loop. Visible evidence. Human control.</span></footer>
 </main>
 

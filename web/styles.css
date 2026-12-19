@@ -283,3 +283,21 @@ dialog::backdrop{background:#0008;backdrop-filter:blur(2px)}
   .stats dt{white-space:normal}
   .reply-tools{flex-wrap:wrap}
 }
+
+/* Guest access */
+.guest-cta{margin:22px 0 4px}
+.guest-button{width:100%;display:flex;justify-content:center;gap:8px;font-size:15px;min-height:50px}
+.guest-cta .field-hint{margin:8px 0 0;text-align:center}
+.guest-banner{margin:18px 0 0;padding:10px 14px;border:1px solid var(--line);border-inline-start:3px solid var(--info);background:var(--surface);font-size:14px;border-radius:4px}
+
+/* Time and cost */
+.run-cost{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:0 0 18px}
+.run-cost div{background:var(--surface);padding:10px 12px}
+.run-cost dt{font:11px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.run-cost dd{margin:4px 0 0;font:600 14px var(--mono)}
+#trace summary .time-bar{flex:0 0 90px;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--accent) var(--share),var(--raised) var(--share))}
+@media(max-width:480px){#trace summary .time-bar,#trace summary .tool-hint{display:none}}
+
+.claim-list{list-style:none;padding:0;margin:4px 0 6px}
+.claim-list li{position:relative;padding-inline-start:20px;margin:3px 0}
+.claim-list li::before{content:"✓";position:absolute;inset-inline-start:0;color:var(--ok);font-family:var(--mono)}

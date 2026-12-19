@@ -1,7 +1,7 @@
 """Durable approved-ticket delivery with bounded retries and fenced acknowledgments."""
 import threading
 import uuid
-from .store import LeaseLost
+from ..store import LeaseLost
 from .ticketing import DeliveryError
 
 

@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 from supportops.embeddings import MODEL, DIMENSIONS
 from supportops.retrieval import Retriever, MODES, RRF_K, corpus_hash
 from supportops.retrieval_eval import DATASET, evaluate_retrieval, load_retrieval_cases
+from supportops.tools import TRIAGE_DOC
 
 
 def main():
@@ -40,7 +41,7 @@ def main():
     docs = json.loads((ROOT / "data/knowledge.json").read_text())
     strategies = {}
     for mode in args.modes:
-        strategies[mode] = evaluate_retrieval(cases, Retriever(docs, mode), args.k)
+        strategies[mode] = evaluate_retrieval(cases, Retriever(docs, mode, fallback_id=TRIAGE_DOC), args.k)
     report = {"schema_version": 1, "created_at": datetime.now(timezone.utc).isoformat(),
               "dataset_version": dataset["version"], "dataset_sha256": hashlib.sha256(DATASET.read_bytes()).hexdigest(),
               "dataset_provenance": dataset["provenance"], "benchmark_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), "split": args.split, "k": args.k,

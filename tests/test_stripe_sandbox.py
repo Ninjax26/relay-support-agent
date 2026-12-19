@@ -7,7 +7,7 @@ from copy import deepcopy
 from unittest.mock import patch
 
 from supportops.agent import investigate
-from supportops.stripe_sandbox import StripeEvidenceError, configured_invoices, get_record, invoice_evidence
+from supportops.connectors.stripe_sandbox import StripeEvidenceError, configured_invoices, get_record, invoice_evidence
 from supportops.tools import Tools
 
 
@@ -48,7 +48,7 @@ class StripeSandboxTests(unittest.TestCase):
 
     def test_uses_only_bounded_stripe_get_requests(self):
         with patch.dict(os.environ, {"RELAY_STRIPE_SANDBOX_KEY": TEST_KEY}, clear=True), patch(
-            "supportops.stripe_sandbox.urllib.request.build_opener"
+            "supportops.connectors.stripe_sandbox.urllib.request.build_opener"
         ) as build:
             send = build.return_value.open
             send.side_effect = [io.BytesIO(json.dumps(INVOICE).encode()),
@@ -72,22 +72,22 @@ class StripeSandboxTests(unittest.TestCase):
             ((row("One", 2400), row("Two", 2500)), "needs_review"),
         ):
             with self.subTest(expected=expected), patch(
-                "supportops.stripe_sandbox.get_record", side_effect=[INVOICE, ledger(*rows)]
+                "supportops.connectors.stripe_sandbox.get_record", side_effect=[INVOICE, ledger(*rows)]
             ):
                 self.assertEqual(invoice_evidence(CASE)["billing_outcome"], expected)
 
     def test_stripe_reports_extra_payment_as_overpaid_with_zero_applied_to_invoice(self):
         invoice = {**INVOICE, "amount_overpaid": 4900}
         rows = ledger(row("One", 4900), row("Two", 0))
-        with patch("supportops.stripe_sandbox.get_record", side_effect=[invoice, rows]):
+        with patch("supportops.connectors.stripe_sandbox.get_record", side_effect=[invoice, rows]):
             evidence = invoice_evidence(CASE)
         self.assertEqual(evidence["billing_outcome"], "duplicate")
         self.assertEqual(evidence["invoice_overpaid"], "49.00")
-        with patch("supportops.stripe_sandbox.get_record", side_effect=[INVOICE, rows]):
+        with patch("supportops.connectors.stripe_sandbox.get_record", side_effect=[INVOICE, rows]):
             self.assertEqual(invoice_evidence(CASE)["billing_outcome"], "needs_review")
         env = {"RELAY_STRIPE_SANDBOX_KEY": TEST_KEY, "RELAY_STRIPE_INVOICE_A": INVOICE["id"]}
         with patch.dict(os.environ, env, clear=True), patch(
-            "supportops.stripe_sandbox.get_record", side_effect=[invoice, rows]
+            "supportops.connectors.stripe_sandbox.get_record", side_effect=[invoice, rows]
         ):
             run = investigate("Please investigate a duplicate charge.", "stripe_a")
         self.assertEqual(run["answer"]["action"], "billing_review")
@@ -103,7 +103,7 @@ class StripeSandboxTests(unittest.TestCase):
             (INVOICE, ledger({**row("One", 4900), "invoice": "in_other"})),
             (INVOICE, ledger(row("One", 4900), same)),
         ):
-            with patch("supportops.stripe_sandbox.get_record", side_effect=[invoice, payments]):
+            with patch("supportops.connectors.stripe_sandbox.get_record", side_effect=[invoice, payments]):
                 with self.assertRaises(StripeEvidenceError):
                     invoice_evidence(CASE)
 
@@ -111,7 +111,7 @@ class StripeSandboxTests(unittest.TestCase):
         error = urllib.error.HTTPError("https://api.stripe.com/v1/invoices", 403, "test", {},
                                       io.BytesIO(b"private provider payload"))
         with patch.dict(os.environ, {"RELAY_STRIPE_SANDBOX_KEY": TEST_KEY}), patch(
-            "supportops.stripe_sandbox.urllib.request.build_opener"
+            "supportops.connectors.stripe_sandbox.urllib.request.build_opener"
         ) as build:
             build.return_value.open.side_effect = error
             with self.assertRaisesRegex(StripeEvidenceError, "read access") as caught:
@@ -127,7 +127,7 @@ class StripeSandboxTests(unittest.TestCase):
             ((row("One", 4900),), "support_review"),
         ):
             with self.subTest(expected=expected), patch.dict(os.environ, env, clear=True), patch(
-                "supportops.stripe_sandbox.get_record", side_effect=[INVOICE, ledger(*rows)]
+                "supportops.connectors.stripe_sandbox.get_record", side_effect=[INVOICE, ledger(*rows)]
             ):
                 run = investigate(message, "stripe_a", workspace_policies=[policy])
             self.assertEqual(run["status"], "awaiting_approval")

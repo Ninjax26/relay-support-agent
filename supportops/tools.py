@@ -3,8 +3,9 @@ import json
 from pathlib import Path
 from .retrieval import Retriever, configured_mode, tokens
 from .verification import check_proposal, CHECKS, LIMITATION
+from . import claims as structured_claims
 from .safety import scan, scan_policies
-from .stripe_sandbox import configured_invoices, invoice_evidence, StripeEvidenceError
+from .connectors.stripe_sandbox import configured_invoices, invoice_evidence, StripeEvidenceError
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICY_QUERY_STOP_WORDS = set(
@@ -26,13 +27,18 @@ def sample_invoice(account_id):
                          for i in range(1, count + 1)]}
 
 
+TRIAGE_DOC = "KB-106"  # general triage playbook used when retrieval is low-confidence
+
+
 class ToolError(ValueError):
     pass
 
 
 class Tools:
-    def __init__(self, account_id, retrieval_mode=None, workspace_policies=None, issue=None, invoice_snapshot=None):
+    def __init__(self, account_id, retrieval_mode=None, workspace_policies=None, issue=None, invoice_snapshot=None,
+                 require_claims=False):
         self.account_id = account_id
+        self.require_claims = require_claims
         self.docs = json.loads((ROOT / "data/knowledge.json").read_text())
         self.accounts = json.loads((ROOT / "data/accounts.json").read_text())
         self.stripe_invoice = configured_invoices().get(account_id) if isinstance(account_id, str) else None
@@ -45,7 +51,7 @@ class Tools:
         if self.stripe_invoice:
             self.accounts[account_id] = self.stripe_invoice
         self.services = json.loads((ROOT / "data/services.json").read_text())
-        self.retriever = Retriever(self.docs, configured_mode() if retrieval_mode is None else retrieval_mode)
+        self.retriever = Retriever(self.docs, configured_mode() if retrieval_mode is None else retrieval_mode, fallback_id=TRIAGE_DOC)
         self.workspace_retriever = Retriever(workspace_policies) if workspace_policies else None
         if workspace_policies:
             self.docs.extend(workspace_policies)
@@ -63,6 +69,8 @@ class Tools:
         """Mechanical evidence/policy checks, not a semantic LLM truth judge."""
         refs = proposal["citations"]
         issues = []
+        if self.require_claims and "claims" not in proposal:
+            issues.append("Declare structured claims for every fact in the reply and reason (use [] if there are none).")
         if not self.plan:
             issues.append("Create an investigation plan with update_plan first.")
         if not refs:
@@ -139,11 +147,19 @@ class Tools:
         if name not in SCHEMAS:
             raise ToolError("Unknown tool")
         schema = SCHEMAS[name]
-        if not isinstance(args, dict) or set(args) != set(schema):
+        required = set(schema) - OPTIONAL.get(name, set())
+        if not isinstance(args, dict) or not required <= set(args) <= set(schema):
             raise ToolError("Tool arguments do not match the schema")
         for key, kind in schema.items():
+            if key not in args:
+                continue
             value = args[key]
-            if kind == "strings":
+            if kind == "claims":
+                try:
+                    structured_claims.validate(value)
+                except ValueError as exc:
+                    raise ToolError(str(exc)) from None
+            elif kind == "strings":
                 if not isinstance(value, list) or not all(isinstance(v, str) for v in value) or len(value) > 20:
                     raise ToolError("Expected a bounded list of evidence IDs")
             elif not isinstance(value, str) or not value.strip() or len(value) > 4000:
@@ -196,21 +212,29 @@ SCHEMAS = {
     "search_knowledge": {"query": "string"},
     "lookup_account": {},
     "check_service": {"service": "string"},
-    "complete_case": {"summary": "string", "citations": "strings", "action": "string", "reason": "string"},
+    "complete_case": {"summary": "string", "citations": "strings", "action": "string", "reason": "string", "claims": "claims"},
 }
 SCHEMAS["verify_case"] = dict(SCHEMAS["complete_case"])
+# Proposals saved before structured claims existed have no claims key; new runs must send one (see Tools.verify).
+OPTIONAL = {"complete_case": {"claims"}, "verify_case": {"claims"}}
 DESCRIPTIONS = {
     "update_plan": "Record a short operational checklist and missing customer information. Call first; revise when observations change the investigation. Not private reasoning.",
     "search_knowledge": "Search the support knowledge base for policies and playbooks.",
     "lookup_account": "Read the current run's scoped account or selected Stripe Sandbox invoice and payment evidence.",
     "check_service": "Read current demo service status. service must be api or exports.",
     "complete_case": "Finish using the exact proposal that passed verify_case after the latest evidence or plan change. Does not execute the action. action must be billing_review, engineering_escalation, identity_review, or support_review.",
-    "verify_case": "Check both draft reply and reason against cited evidence: invoice amounts/counts, account plan/lock, service state/region and action policies. If passed is false, collect missing evidence or revise, then verify again. Cite retrieved evidence IDs. This is a mechanical checker, not proof of truth.",
+    "verify_case": "Check the structured claims and both draft reply and reason against cited evidence: invoice amounts/counts, account plan/lock, service state/region and action policies. If passed is false, collect missing evidence or revise, then verify again. Cite retrieved evidence IDs. This is a mechanical checker, not proof of truth.",
 }
+
+
+def _property(kind):
+    if kind == "claims":
+        return structured_claims.schema()
+    return {"type": "array", "items": {"type": "string"}} if kind == "strings" else {"type": "string"}
 
 
 def definitions():
     return [{"type": "function", "name": name, "description": DESCRIPTIONS[name], "strict": True,
-             "parameters": {"type": "object", "properties": {key: ({"type": "array", "items": {"type": "string"}} if kind == "strings" else {"type": "string"}) for key, kind in schema.items()},
+             "parameters": {"type": "object", "properties": {key: _property(kind) for key, kind in schema.items()},
                             "required": list(schema), "additionalProperties": False}}
             for name, schema in SCHEMAS.items()]

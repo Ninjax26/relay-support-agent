@@ -1,6 +1,7 @@
 import { updateBillingSource } from './actions.js';
 import { $, api, element, feedback, recallRun, state } from './core.js';
 import { loadPolicies } from './policies.js';
+import { startGuest } from './auth.js';
 import { history, watch } from './runs.js';
 
 export async function initialize() {
@@ -19,20 +20,28 @@ export async function initialize() {
   if (session.required && !session.user) {
     $('google-auth').hidden = !session.google_login;
     $('auth').hidden = false;
+    // Shareable "open the live demo" links: /?guest=1 starts a guest workspace straight away.
+    if (query.get('guest') === '1') startGuest();
     return;
   }
   $('app').hidden = false;
   if (session.user) {
     state.lastRunKey = 'relay-last-run:' + session.user.id;
-    $('workspace-label').textContent = session.user.username;
+    $('workspace-label').textContent = session.user.guest ? 'GUEST WORKSPACE · 24 H' : session.user.username;
+    if (session.user.guest) {
+      $('sign-out').textContent = 'End guest session';
+      $('guest-banner').hidden = false;
+    }
     $('workspace-info').hidden = false;
     $('workspace-id').textContent = session.user.id;
     $('sign-out').hidden = false;
     $('policy-library').hidden = false;
+    if (session.user.guest) $('workspace-info').hidden = true;
     loadPolicies().catch(error => {$('policy-status').textContent = error.message;});
   }
   const config = await api('/api/config');
   state.requestWorker = config.request_worker;
+  state.pricing = config.pricing || null;
   if (config.pilot_stripe) {
     const option = element('option', 'My workspace · Stripe Sandbox invoice');
     option.value = 'workspace_invoice';
@@ -63,7 +72,10 @@ export async function initialize() {
     $('account').append(group);
   }
   $('mode').options[1].disabled = !config.live_available;
-  if (session.user) $('mode').options[1].textContent = config.live_available ? 'Live AI · ' + (config.provider === 'gemini' ? 'Gemini' : 'OpenAI') : 'Live AI · unavailable';
+  if (session.user?.guest) {
+    $('mode').options[1].disabled = true;
+    $('mode').options[1].textContent = 'Live AI · sign in to use';
+  } else if (session.user) $('mode').options[1].textContent = config.live_available ? 'Live AI · ' + (config.provider === 'gemini' ? 'Gemini' : 'OpenAI') : 'Live AI · unavailable';
   if (config.ticket_connector === 'sandbox') {
     state.defaultApprovalHelp = 'Approval sends the suggested reply, rationale, and cited evidence to the help-desk sandbox.';
   }

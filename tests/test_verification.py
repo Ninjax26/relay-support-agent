@@ -137,8 +137,11 @@ class VerificationTests(unittest.TestCase):
         self.assertIsNone(tools.verification)
 
     def test_live_agent_corrects_a_contradiction_after_feedback(self):
-        bad = self.proposal("The ledger shows USD 500 against INV-204.")
-        good = self.proposal("The ledger shows two settled USD 49 payments against INV-204.")
+        bad = {**self.proposal("The ledger shows USD 500 against INV-204."),
+               "claims": [{"type": "payment_amount", "subject": "INV-204", "value": "USD 500"}]}
+        good = {**self.proposal("The ledger shows two settled USD 49 payments against INV-204."),
+                "claims": [{"type": "settled_payment_count", "subject": "INV-204", "value": "2"},
+                           {"type": "payment_amount", "subject": "INV-204", "value": "USD 49"}]}
         planner = FakePlanner([("update_plan", PLAN), ("search_knowledge", {"query": "duplicate payment"}),
                                ("lookup_account", {}), ("verify_case", bad), ("complete_case", bad),
                                ("verify_case", good), ("complete_case", good)])

@@ -11,9 +11,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from server import create_server
 from supportops.store import Store
-from supportops.deliveries import DeliveryRunner
-from supportops.ticket_sandbox import HostedSandboxConnector
-from supportops.ticketing import DeliveryError
+from supportops.connectors.deliveries import DeliveryRunner
+from supportops.connectors.ticket_sandbox import HostedSandboxConnector
+from supportops.connectors.ticketing import DeliveryError
 from supportops.google_login import GoogleLogin
 from supportops.tools import Tools
 
@@ -54,7 +54,7 @@ class HostedRelayTests(unittest.TestCase):
         return cookie.split(";", 1)[0]
 
     def test_pilot_ticket_import_and_delivery_require_the_bound_workspace(self):
-        from supportops import pilot
+        from supportops.connectors import pilot
         from supportops.tools import sample_invoice
         connector = HostedSandboxConnector(self.server.store)
         self.server.deliveries = DeliveryRunner(self.server.store, connector)

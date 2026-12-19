@@ -8,8 +8,8 @@ import urllib.request
 from pathlib import Path
 from server import create_server
 from supportops.store import Store
-from supportops.ticketing import TicketConnector
-from supportops.ticket_sandbox import SandboxStore, create_ticket_server
+from supportops.connectors.ticketing import TicketConnector
+from supportops.connectors.ticket_sandbox import SandboxStore, create_ticket_server
 
 TOKEN = "test-only-sandbox-token-not-a-credential"
 
@@ -72,7 +72,7 @@ class TicketAPITests(unittest.TestCase):
         self.server.jobs.run_one()
         self.request(f'/api/runs/{queued["id"]}/decision', {"decision": "approve"})
         wrong = TicketConnector(self.connector.destination, "incorrect-test-token-at-least-16")
-        from supportops.deliveries import DeliveryRunner
+        from supportops.connectors.deliveries import DeliveryRunner
         DeliveryRunner(self.server.store, wrong).run_one()
         status, retried = self.request(f'/api/runs/{queued["id"]}/ticket/retry', {})
         self.assertEqual(status, 200)

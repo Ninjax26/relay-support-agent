@@ -11,11 +11,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from supportops.deliveries import DeliveryRunner
+from supportops.connectors.deliveries import DeliveryRunner
 from supportops.jobs import JobRunner
 from supportops.recovery import DAILY_INTERVAL, ISSUER, MAX_LAG, WORKFLOW, recover, recovery_status
 from supportops.store import Store
-from supportops.ticket_sandbox import HostedSandboxConnector
+from supportops.connectors.ticket_sandbox import HostedSandboxConnector
 
 REQUEST = {"account_id": "acct_demo", "mode": "demo", "message": "Étiquette Straße API timeout"}
 

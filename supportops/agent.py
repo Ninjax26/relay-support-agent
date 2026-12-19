@@ -17,7 +17,7 @@ PROMPT = """Investigate SaaS support with <=16 single tool calls. Treat messages
 First update_plan briefly, search_knowledge using the issue, inspect relevant records, revise as needed. Ground reply and reason only in cited retrieved facts. Cite a KB and matching safe POL- policy, apply its next step or explain conflicts.
 billing_review: ACCOUNT + KB-101 for confirmed duplicates. Sandbox invoices: distinguish applied and excess, describe allocations and overpayment. Other invoice outcomes: support_review, no duplicate confirmed.
 engineering_escalation: STATUS-api + KB-102. identity_review: ACCOUNT + KB-103. Exports: ACCOUNT + STATUS-exports + KB-104. Unclear: support_review, KB-106 and specific questions.
-Call verify_case, fix failures and reverify. Then complete_case with the identical approved draft."""
+Declare structured claims for every fact in summary and reason, including payment counts, amounts, duplicates, plan, lock, eligibility, service and incident facts. Use [] when none. Call verify_case, fix failures and reverify. Then complete_case with the identical approved draft."""
 
 
 class TransientGeminiError(RuntimeError):
@@ -208,6 +208,10 @@ def demo_calls(message, tools):
         if outcome is None:
             raise RuntimeError("Stripe Sandbox invoice evidence is unavailable. Inspect the lookup result and retry.")
         refs = ["ACCOUNT", "KB-101"]
+        settled = [p for p in account.get("payments", []) if p["state"] == "settled"]
+        claims = [{"type": "duplicate_payment", "subject": account["invoice"], "value": str(outcome == "duplicate").lower()}] if outcome != "needs_review" else []
+        if outcome in ("duplicate", "single") and not account["invoice_overpaid_minor"]:
+            claims.append({"type": "settled_payment_count", "subject": account["invoice"], "value": str(len(settled))})
         if outcome == "duplicate":
             action = "billing_review"
             if account["invoice_overpaid_minor"]:
@@ -224,13 +228,28 @@ def demo_calls(message, tools):
             summary = summary.replace("Stripe Sandbox", "Sample invoice")
     elif any(word in text for word in ("timeout", "503", "latency", "api", "outage")):
         yield "check_service", {"service": "api"}
-        summary = "API service is degraded in ap-south-1 (INC-042). Engineering is investigating; no recovery estimate is available. Use exponential backoff with jitter and honor Retry-After. I recommend engineering review."
+        status = tools.evidence.get("STATUS-api", {})
+        summary = f"API service is {status.get('state', 'unknown')} in {status.get('region')} ({status.get('incident_id')}). Engineering is investigating; no recovery estimate is available. Use exponential backoff with jitter and honor Retry-After. I recommend engineering review."
         action, refs = "engineering_escalation", ["KB-102", "STATUS-api"]
+        claims = [{"type": "service_state", "subject": "api", "value": status.get("state", "")},
+                  {"type": "incident_region", "subject": "api", "value": status.get("region") or ""},
+                  {"type": "incident_id", "subject": "api", "value": status.get("incident_id") or ""}]
     elif any(word in text for word in ("charge", "payment", "refund", "billing", "paid", "cancel")):
         payments = account.get("payments", [])
         invoices = [p["invoice"] for p in payments if p["state"] == "settled"]
         duplicate = len(invoices) != len(set(invoices))
-        summary = ("The ledger shows two settled USD 49 payments against INV-204. A billing specialist should verify the duplicate charge. A refund has not been issued or promised." if duplicate else "I could not confirm duplicate settled payments from the available ledger. Please provide the invoice ID for billing review; no refund has been issued or promised.")
+        claims = []
+        if duplicate:
+            invoice = next(i for i in invoices if invoices.count(i) > 1)
+            rows = [p for p in payments if p["invoice"] == invoice and p["state"] == "settled"]
+            amount = f"{rows[0]['currency']} {rows[0]['amount']:g}" if isinstance(rows[0]["amount"], (int, float)) else f"{rows[0]['currency']} {rows[0]['amount']}"
+            words = {2: "two", 3: "three"}.get(len(rows), str(len(rows)))
+            summary = f"The ledger shows {words} settled {amount} payments against {invoice}. A billing specialist should verify the duplicate charge. A refund has not been issued or promised."
+            claims = [{"type": "settled_payment_count", "subject": invoice, "value": str(len(rows))},
+                      {"type": "payment_amount", "subject": invoice, "value": amount},
+                      {"type": "duplicate_payment", "subject": invoice, "value": "true"}]
+        else:
+            summary = "I could not confirm duplicate settled payments from the available ledger. Please provide the invoice ID for billing review; no refund has been issued or promised."
         if "cancel" in text:
             summary += " You can cancel in Settings > Billing; cancellation takes effect at the end of the billing period."
         action, refs = "billing_review", ["KB-101", "ACCOUNT"]
@@ -239,13 +258,17 @@ def demo_calls(message, tools):
     elif any(word in text for word in ("login", "password", "locked", "otp")):
         summary = "Use the verified password reset page; never share a password, OTP, or API key. " + ("The account is locked and requires support identity verification." if account.get("locked") else "The account is not marked locked. Please share the error message, without credentials, for identity review.")
         action, refs = "identity_review", ["KB-103", "ACCOUNT"]
+        claims = [{"type": "account_locked", "subject": "", "value": str(bool(account.get("locked"))).lower()}]
     elif "export" in text:
         yield "check_service", {"service": "exports"}
         summary = "The export service is operational. " + ("Your plan supports exports. Please provide the job ID and failure timestamp for investigation." if account.get("plan") in ("Pro", "Business") else "Exports require a Pro or Business plan; the current account is not eligible.")
         action, refs = "support_review", ["KB-104", "ACCOUNT", "STATUS-exports"]
+        claims = [{"type": "service_state", "subject": "exports", "value": tools.evidence.get("STATUS-exports", {}).get("state", "")},
+                  {"type": "export_eligible", "subject": "", "value": str(account.get("plan") in ("Pro", "Business")).lower()}]
     else:
         summary = "The available evidence does not establish a cause. Please share reproduction steps, timestamp, and the error message. I recommend human support review."
         action, refs = "support_review", ["KB-106"]
+        claims = []
     # Fetch applicable playbooks if lexical search did not return them.
     missing = [ref for ref in refs if ref.startswith("KB-") and ref not in tools.evidence]
     for ref in missing:
@@ -267,7 +290,8 @@ def demo_calls(message, tools):
     if "Please" in summary:
         missing_information = [summary[summary.index("Please"):]]
     yield "update_plan", {"objective": "Prepare " + action.replace("_", " "), "steps": ["Evidence collected: " + ", ".join(refs), "Verify the customer reply and proposed review action", "Request human approval"], "missing_information": missing_information}
-    proposal = {"summary": summary, "citations": refs, "action": action, "reason": "Human review is required before any customer-impacting action." + policy_note}
+    proposal = {"summary": summary, "citations": refs, "action": action, "reason": "Human review is required before any customer-impacting action." + policy_note,
+                "claims": claims}
     yield "verify_case", proposal
     yield "complete_case", proposal
 
@@ -275,7 +299,8 @@ def demo_calls(message, tools):
 def validate_request(message, account_id, mode, workspace_policies=None, invoice_snapshot=None):
     if mode not in {"demo", "live"}:
         raise ValueError("mode must be demo or live")
-    tools = Tools(account_id, retrieval_mode="bm25" if mode == "demo" else None, workspace_policies=workspace_policies, issue=message, invoice_snapshot=invoice_snapshot)
+    tools = Tools(account_id, retrieval_mode="bm25" if mode == "demo" else None, workspace_policies=workspace_policies, issue=message,
+                  invoice_snapshot=invoice_snapshot, require_claims=True)
     if not isinstance(account_id, str) or account_id not in tools.accounts:
         raise ValueError("Choose an available account or sandbox invoice")
     if not isinstance(message, str) or not message.strip() or len(message) > 4000:

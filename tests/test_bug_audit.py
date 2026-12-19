@@ -85,8 +85,8 @@ class HostedAuditTests(unittest.TestCase):
         assert self.case.post("/api/session/register", {"username": "auditor", "password": "temporary review password"}).status_code == 200
 
     def billing_draft(self):
-        from supportops.deliveries import DeliveryRunner
-        from supportops.ticket_sandbox import HostedSandboxConnector
+        from supportops.connectors.deliveries import DeliveryRunner
+        from supportops.connectors.ticket_sandbox import HostedSandboxConnector
         runtime = self.case.runtime
         runtime.deliveries = DeliveryRunner(runtime.store, HostedSandboxConnector(runtime.store))
         run = self.case.post("/api/runs", {"message": "Duplicate charge on my invoice"}).get_json()
@@ -123,7 +123,7 @@ class HostedAuditTests(unittest.TestCase):
     def test_r04_retry_returns_the_original_run_even_if_the_ticket_changed(self):
         request = {"message": "", "zendesk_ticket": "17", "account_id": "acct_demo", "mode": "demo", "request_id": "stable-receipt"}
         link = {"ticket_id": "17", "subdomain": "example"}
-        with patch("supportops.pilot.import_ticket", side_effect=[("Invoice needs help", link),
+        with patch("supportops.connectors.pilot.import_ticket", side_effect=[("Invoice needs help", link),
                                                                   ("Invoice still needs help after update", link)]) as imported:
             first = self.case.post("/api/runs", request)
             retry = self.case.post("/api/runs", request)
@@ -146,7 +146,7 @@ class HostedAuditTests(unittest.TestCase):
             (invoice, {"account_id": "workspace_invoice", "message": "Check charges", "invoice_id": "in_example",
                        "use_policies": True, "mode": "live"}, {"invoice_id": "in_other"}),
         ]
-        with patch("supportops.pilot.import_ticket") as zendesk, patch("supportops.pilot.read_invoice") as stripe:
+        with patch("supportops.connectors.pilot.import_ticket") as zendesk, patch("supportops.connectors.pilot.read_invoice") as stripe:
             for index, (original, request, changed) in enumerate(cases):
                 key = f"old-import-{index}"
                 run = runtime.store.enqueue(original, key, user_id=user["id"])

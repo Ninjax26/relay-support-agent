@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GOOGLE_BUTTON = "web/google-sign-in.png"
 GOOGLE_BUTTON_SHA256 = "e0ae40808909fab9092b6ecbe7aa2d8e039ed62308fae7bf512c664c060befa2"
 ROOT_FILES = {"README.md", ".gitignore", ".env.example", "server.py", "run_live.py", "evals.py", "app.py", "requirements.txt", "vercel.json", ".vercelignore", "ruff.toml"}
-DOCS = {"WORKFLOW.md", "EXTERNAL_SETUP.md", "SCALING.md", "EVALUATION.md", "VERIFICATION.md", "RETRIEVAL.md", "TICKETING.md", "RECOVERY.md"}
+DOCS = {"WORKFLOW.md", "EXTERNAL_SETUP.md", "SCALING.md", "EVALUATION.md", "VERIFICATION.md", "RETRIEVAL.md", "TICKETING.md", "RECOVERY.md", "GUIDE.md", "ARCHITECTURE.md"}
 PATTERNS = {
     "Google API key": r"AIza[0-9A-Za-z_-]{30,}",
     "Stripe API key": r"\b(?:sk|rk)_(?:test|live)_[A-Za-z0-9]{12,}\b",
@@ -34,14 +34,14 @@ def allowed(path):
         return True
     if len(p.parts) == 3 and p.parts[:2] == ("web", "js") and p.suffix == ".js":
         return True
-    if len(p.parts) == 3 and p.parts[:2] == ("supportops", "storage") and p.suffix == ".py":
+    if len(p.parts) == 3 and p.parts[:2] in {("supportops", "storage"), ("supportops", "connectors")} and p.suffix == ".py":
         return True
     if len(p.parts) != 2:
         return False
     directory, name = p.parts
     return ((directory in {"supportops", "tests", "scripts"} and p.suffix == ".py")
             or (directory == "docs" and name in DOCS)
-            or (directory == "data" and name in {"accounts.json", "knowledge.json", "services.json", "evaluation_cases.json", "retrieval_cases.json", "injection_dev.json", "injection_heldout.json"})
+            or (directory == "data" and name in {"accounts.json", "knowledge.json", "services.json", "evaluation_cases.json", "retrieval_cases.json", "groundedness_cases.json", "injection_dev.json", "injection_heldout.json"})
             or (directory == "web" and name in {"index.html", "styles.css", "app.js", "demo.js", "favicon.svg", "theme.js"}))
 
 

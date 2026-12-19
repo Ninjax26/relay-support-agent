@@ -19,8 +19,13 @@ def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+GUEST_PREFIX = "guest-"
+
+
 class Accounts:
     lifetime = 7 * 86400
+    guest_lifetime = 86400
+    guest_limit = 30  # new guest workspaces per 10 minutes, across all visitors
     google_state_lifetime = 600
 
     def __init__(self, store):
@@ -56,6 +61,8 @@ class Accounts:
         if not isinstance(password, str) or not 12 <= len(password) <= 128:
             raise ValueError("Use a password with 12–128 characters.")
         username = username.lower()
+        if username.startswith((GUEST_PREFIX, "google-")):
+            raise ValueError("Choose a username that does not start with guest- or google-.")
         now = int(time.time())
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -92,11 +99,30 @@ class Accounts:
                 return None
             return self.create_session(db, user_id, now)
 
-    def create_session(self, db, user_id, now):
+    def create_session(self, db, user_id, now, lifetime=None):
         db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
         token = secrets.token_urlsafe(32)
-        db.execute("INSERT INTO sessions VALUES (?,?,?)", (token_hash(token), user_id, now + self.lifetime))
+        db.execute("INSERT INTO sessions VALUES (?,?,?)", (token_hash(token), user_id, now + (lifetime or self.lifetime)))
         return token
+
+    def start_guest(self):
+        """Create a throwaway, password-less workspace for visitors who just want to try Relay.
+
+        Guests get their own isolated case history for 24 hours, demo mode only (enforced by the API).
+        """
+        now = int(time.time())
+        with self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM auth_attempts WHERE attempted<=?", (now - 600,))
+            recent = db.execute("SELECT COUNT(*) FROM auth_attempts WHERE username=?", (GUEST_PREFIX,)).fetchone()[0]
+            if recent >= self.guest_limit:
+                raise Throttled("Guest workspaces are busy. Try again in a few minutes or create an account.")
+            db.execute("INSERT INTO auth_attempts VALUES (?,?)", (GUEST_PREFIX, now))
+            user_id = secrets.token_hex(16)
+            # No password credential: the empty hash can never match a scrypt digest.
+            db.execute("INSERT INTO users VALUES (?,?,?,?)",
+                       (user_id, GUEST_PREFIX + secrets.token_hex(12), secrets.token_hex(16), ""))
+            return self.create_session(db, user_id, now, self.guest_lifetime)
 
     def start_google_login(self):
         state, nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(64)
@@ -150,7 +176,10 @@ class Accounts:
                    WHERE token=? AND expires>?""",
                 (token_hash(token), time.time()),
             ).fetchone()
-        return {"id": row[0], "username": row[1]} if row else None
+        if not row:
+            return None
+        guest = row[1].startswith(GUEST_PREFIX)
+        return {"id": row[0], "username": "Guest" if guest else row[1], "guest": guest}
 
     def logout(self, token):
         if token:

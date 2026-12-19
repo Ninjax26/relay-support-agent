@@ -11,6 +11,18 @@ Before a proposal reaches human review, `verify_case` checks both the customer r
 5. In live mode, the model can collect evidence or revise the draft and verify again within the existing sixteen-call budget. Failed verification clears completion permission; `complete_case` rejects a failed or changed draft.
 6. A passing draft requires human approval before one local review ticket can be created. No refund, account unlock, cancellation, or export rerun is executed.
 
+## Structured claims
+
+Every proposal sent to `verify_case` and `complete_case` carries a `claims` list: the factual assertions in the reply and reason as typed values, for example `{"type": "payment_amount", "subject": "INV-204", "value": "USD 49"}`. Supported types are `payment_amount`, `settled_payment_count`, `duplicate_payment`, `account_plan`, `account_locked`, `export_eligible`, `service_state`, `incident_region` and `incident_id` (see `supportops/claims.py`).
+
+- Each claim is compared field by field with the cited ACCOUNT or STATUS record. Amounts are parsed once, so `USD 49`, `usd 49.00`, `$49` and `49 USD` are the same value and `75 CAD` is a different one.
+- Every amount, settled-payment count, incident ID, region, plan and lock statement found in the text must also be declared as a claim (`undeclared_claim`). The model cannot state a fact the checker never sees.
+- Live and demo runs must send `claims` (use `[]` if the reply states no such facts). Proposals saved before claims existed stay valid.
+- Reviewer edits are not asked for claims; the English rules below still check them.
+- The workspace shows verified claims in plain words under **What we found**.
+
+The English rules in the next section remain as a backstop for anything the claim types do not cover.
+
 ## Supported checks
 
 | Area | Comparison |

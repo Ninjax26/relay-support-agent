@@ -9,8 +9,8 @@ from supportops.auth import Accounts
 from supportops.google_login import CALLBACK_PATH, GoogleLogin
 from supportops.store import Store
 from supportops.jobs import JobRunner
-from supportops.ticketing import TicketConnector
-from supportops.deliveries import DeliveryRunner
+from supportops.connectors.ticketing import TicketConnector
+from supportops.connectors.deliveries import DeliveryRunner
 
 ROOT = Path(__file__).parent
 

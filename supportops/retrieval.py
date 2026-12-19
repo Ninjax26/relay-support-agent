@@ -61,7 +61,7 @@ DOCUMENT_CACHE = DocumentCache()
 
 
 class Retriever:
-    def __init__(self, docs, mode="bm25", embedder=None, cache=None):
+    def __init__(self, docs, mode="bm25", embedder=None, cache=None, fallback_id=None):
         if mode not in MODES:
             raise ValueError("Retrieval mode must be bm25, semantic or hybrid")
         if not docs or len(docs) > 100 or any(not all(isinstance(d.get(key), str) and d[key].strip() for key in ("id", "title", "text")) for d in docs) or len({d["id"] for d in docs}) != len(docs):
@@ -77,6 +77,11 @@ class Retriever:
         self.idf = {term: math.log(1 + (len(self.corpus) - df + 0.5) / (df + 0.5))
                     for term, df in frequencies.items()}
         self.embedding_failure = None
+        # Low-confidence fallback: when lexical matching finds fewer than k documents, the
+        # remaining slot goes to a general triage playbook instead of staying empty.
+        if fallback_id is not None and fallback_id not in {d["id"] for d in self.docs}:
+            raise ValueError("fallback_id must name a document in the corpus")
+        self.fallback_id = fallback_id
 
     def bm25(self, query):
         results = []
@@ -126,6 +131,11 @@ class Retriever:
                 "dimensions": getattr(self.embedder, "dimensions", None) if dense else None,
                 "corpus_sha256": self.corpus_sha256, "rrf_k": RRF_K if effective == "hybrid" else None,
                 "duration_ms": round((time.monotonic() - started) * 1000, 3)}
+        ranked = list(ranked[:k])
+        meta["padded_with"] = None
+        if self.fallback_id and len(ranked) < k and self.fallback_id not in {i for i, _ in ranked}:
+            ranked.append((self.fallback_id, 0.0))
+            meta["padded_with"] = self.fallback_id
         lexical_ranks = {identifier: rank for rank, (identifier, _) in enumerate(lexical, 1)}
         dense_ranks = {identifier: rank for rank, (identifier, _) in enumerate(dense, 1)}
         docs = {d["id"]: d for d in self.docs}

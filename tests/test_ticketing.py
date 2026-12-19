@@ -12,9 +12,9 @@ from pathlib import Path
 from unittest.mock import patch
 from supportops.agent import investigate
 from supportops.store import Store, LeaseLost
-from supportops.ticketing import TicketConnector, DeliveryError, validate_destination
-from supportops.deliveries import DeliveryRunner
-from supportops.ticket_sandbox import SandboxStore, create_ticket_server
+from supportops.connectors.ticketing import TicketConnector, DeliveryError, validate_destination
+from supportops.connectors.deliveries import DeliveryRunner
+from supportops.connectors.ticket_sandbox import SandboxStore, create_ticket_server
 
 TOKEN = "test-only-sandbox-token-not-a-credential"
 

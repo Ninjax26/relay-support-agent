@@ -385,6 +385,29 @@ const check = (name, fn) => results.push([name, fn]);
     assert.equal(await p.locator('#toasts .toast-success').filter({hasText:'Approved'}).count(), 0);
   });
 
+  check('Trace shows time, tokens and cost for the case', async () => {
+    await open(outage);
+    const cost = await p.locator('#run-cost').innerText();
+    assert.match(cost, /WALL TIME|Wall time/i);
+    assert.match(cost, /\$0 · scripted demo/);
+    assert.ok(await p.locator('#trace .time-bar').count() > 0);
+  });
+
+  check('A visitor can open a guest workspace from a link and stays in demo mode', async () => {
+    const guest = await browser.newContext({viewport: {width: 1280, height: 900}});
+    await guest.route('**/*', r => new URL(r.request().url()).origin === new URL(base).origin ? r.continue() : r.abort());
+    const g = await guest.newPage();
+    await g.goto(base + '/?guest=1');
+    await g.locator('#app').waitFor({state: 'visible'});
+    assert.equal(await g.locator('#guest-banner').isVisible(), true);
+    assert.equal(await g.locator('#mode option[value="live"]').evaluate(o => o.disabled), true);
+    await g.locator('[data-scenario="billing"]').click();
+    await g.locator('#run').click();
+    await g.waitForFunction(() => document.querySelector('#result-state').textContent === 'Needs review', null, {timeout: 8000});
+    assert.equal(await g.evaluate(() => location.search), '');
+    await guest.close();
+  });
+
   let failed = 0;
   for (const [name, fn] of results) {
     try { await fn(); console.log('ok   ' + name); }

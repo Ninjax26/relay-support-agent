@@ -63,7 +63,14 @@ export function render(run) {
     item.append(element('strong', labels[flag.signal] || flag.signal), document.createTextNode(` · ${flag.source === 'issue' ? 'customer issue' : 'workspace policy “' + (run.evidence.find(item => item.id === flag.source)?.title || flag.source) + '”'} · “${flag.excerpt}”`));
     return item;
   }));
-  $('finding').textContent = brief?.[0] || facts;
+  const claimed = (run.answer?.claims || []).map(claimSentence).filter(Boolean);
+  $('finding').textContent = brief?.[0] || (claimed.length ? '' : facts);
+  if (claimed.length && !brief) {
+    const list = element('ul', undefined, 'claim-list');
+    list.setAttribute('aria-label', 'Facts verified against the cited records');
+    claimed.forEach(text => list.append(element('li', text)));
+    $('finding').append(list);
+  }
   $('uncertainty').textContent = brief?.[1] || run.plan?.missing_information?.join(' ') || 'No further customer details were identified by the agent.';
   $('next-step').textContent = brief?.[2] || run.answer?.action.replaceAll('_', ' ').replace(/^./, x => x.toUpperCase()) || '';
   $('original-reply').hidden = !run.reviewed_summary;
@@ -147,11 +154,17 @@ export function render(run) {
   $('decision-status').textContent=run.ticket_id ? `${run.ticket_id} · ${deliveryText || 'Local review ticket created.'}` : run.status==='rejected' ? 'Proposal rejected. No ticket was created.' : 'Awaiting your review. No action has been executed.';
   $('trace-count').textContent=`${run.trace.length} OBSERVABLE STEPS`;
   $('trace').replaceChildren();
+  renderCost(run);
+  const slowest = Math.max(1, ...run.trace.map(stepTime));
   run.trace.forEach(step=>{
     const details=element('details'), summary=element('summary');
     const outcome = !step.ok ? 'ERROR' : step.result?.passed===false ? 'REVISE' : 'OK';
     details.className='trace-'+outcome.toLowerCase();
-    summary.append(element('span',String(step.step).padStart(2,'0'),'step'),element('span',step.tool,'tool-label'),element('span',TOOL_HINTS[step.tool]||'','tool-hint'),element('span',`${outcome} · ${step.duration_ms} ms`,'duration'));
+    summary.append(element('span',String(step.step).padStart(2,'0'),'step'),element('span',step.tool,'tool-label'),element('span',TOOL_HINTS[step.tool]||'','tool-hint'),element('span',`${outcome} · ${formatMs(stepTime(step))}`,'duration'));
+    const bar = element('span', undefined, 'time-bar');
+    bar.style.setProperty('--share', `${Math.max(2, Math.round(stepTime(step) / slowest * 100))}%`);
+    bar.title = step.model_ms != null ? `Model ${formatMs(step.model_ms)} · tool ${formatMs(step.duration_ms)}` : `Tool ${formatMs(step.duration_ms)}`;
+    summary.append(bar);
     details.append(summary,element('pre',JSON.stringify({arguments:step.arguments,observation:step.result},null,2)));
     $('trace').append(details);
   });
@@ -188,4 +201,49 @@ function renderPipeline(run) {
     item.setAttribute('aria-label', `${label}: ${status || 'pending'}${detail ? ', ' + detail : ''}`);
     return item;
   }));
+}
+
+// Model time is recorded per step when the provider reports it; otherwise only tool time exists.
+const stepTime = step => (step.model_ms || 0) + (step.duration_ms || 0);
+const formatMs = ms => ms >= 1000 ? `${(ms / 1000).toFixed(ms >= 10000 ? 0 : 1)} s` : `${Math.round(ms * 10) / 10} ms`;
+
+function renderCost(run) {
+  const usage = run.usage || {input_tokens: 0, output_tokens: 0};
+  const tokens = usage.input_tokens + usage.output_tokens;
+  const toolMs = run.trace.reduce((total, step) => total + (step.duration_ms || 0), 0);
+  const modelMs = run.trace.reduce((total, step) => total + (step.model_ms || 0), 0);
+  const price = state.pricing;
+  const cost = price ? (usage.input_tokens * price.input_per_mtok + usage.output_tokens * price.output_per_mtok) / 1e6 : null;
+  const rows = [
+    ['Wall time', formatMs(run.duration_ms || 0)],
+    ['Tool time', formatMs(toolMs)],
+    ...(modelMs ? [['Model time', formatMs(modelMs)]] : []),
+    ['Model calls', String(run.model_requests ?? (run.mode === 'live' ? '—' : 0))],
+    ['Tokens', `${usage.input_tokens.toLocaleString()} in · ${usage.output_tokens.toLocaleString()} out`],
+    ['Est. cost', run.mode === 'demo' ? '$0 · scripted demo' : cost === null ? (tokens ? 'Set model prices to estimate' : '—')
+      : `$${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}`],
+  ];
+  $('run-cost').replaceChildren(...rows.map(([label, value]) => {
+    const row = element('div');
+    row.append(element('dt', label), element('dd', value));
+    return row;
+  }));
+}
+
+// Structured claims, already checked field by field against the cited records, in plain words.
+function claimSentence({type, subject, value}) {
+  const on = subject ? ` on ${subject}` : '';
+  const service = {api: 'API', exports: 'Export'}[subject] || subject;
+  const yes = String(value).toLowerCase() === 'true';
+  return {
+    payment_amount: `Payment of ${value}${on}`,
+    settled_payment_count: `${value} settled payment${value === '1' ? '' : 's'}${on}`,
+    duplicate_payment: yes ? `Duplicate payment confirmed${on}` : `No duplicate payment confirmed${on}`,
+    account_plan: `Account plan: ${value}`,
+    account_locked: yes ? 'Account is locked' : 'Account is not locked',
+    export_eligible: yes ? 'Plan includes exports' : 'Plan does not include exports',
+    service_state: `${service} service is ${value}`,
+    incident_region: `Affected region: ${value}`,
+    incident_id: `Incident ${value}`,
+  }[type] || null;
 }

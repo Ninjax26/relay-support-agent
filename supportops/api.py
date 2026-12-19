@@ -14,14 +14,14 @@ from dataclasses import dataclass, field
 from http.cookies import SimpleCookie, CookieError
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
-from . import pilot
+from .connectors import pilot
 from .agent import provider_config
 from .auth import Throttled
 from .google_login import CALLBACK_PATH, GoogleLoginError
 from .retrieval import configured_mode
 from .store import QueueFull
 from .storage.reviews import ReviewConflict
-from .stripe_sandbox import configured_invoices
+from .connectors.stripe_sandbox import configured_invoices
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 SECURITY_HEADERS = {
@@ -52,6 +52,7 @@ ROUTES = [
     ("POST", "/api/session/register", "password_session", True),
     ("POST", "/api/session/login", "password_session", True),
     ("POST", "/api/session/logout", "logout", True),
+    ("POST", "/api/session/guest", "guest_session", True),
     ("GET", "/api/policies", "list_policies", False),
     ("POST", "/api/policies", "add_policy", False),
     ("POST", "/api/policies/remove", "remove_policy", False),
@@ -67,6 +68,17 @@ ROUTES = [
 _SEGMENT = r"(?P<run_id>[a-zA-Z0-9_-]+)"
 _COMPILED = [(method, re.compile(re.escape(rule).replace(re.escape("<run_id>"), _SEGMENT) + r"\Z"), rule, name, public)
              for method, rule, name, public in ROUTES]
+
+
+def pricing():
+    """Optional model prices (USD per million tokens) for cost estimates; never guessed."""
+    try:
+        rates = [float(os.environ[name]) for name in ("RELAY_PRICE_INPUT_PER_MTOK", "RELAY_PRICE_OUTPUT_PER_MTOK")]
+    except (KeyError, ValueError):
+        return None
+    if not all(0 <= rate <= 1000 for rate in rates):
+        return None
+    return {"currency": "USD", "input_per_mtok": rates[0], "output_per_mtok": rates[1]}
 
 
 def match(method, path):
@@ -286,6 +298,14 @@ class RelayAPI:
         accounts.logout(self.session_token(req))
         return json_response(200, {"ok": True}, cookies=(self.cookie("relay_session", token, accounts.lifetime),))
 
+    def guest_session(self, req, body):
+        accounts = self.rt.accounts
+        if not accounts:
+            return None
+        token = accounts.start_guest()
+        accounts.logout(self.session_token(req))
+        return json_response(200, {"ok": True}, cookies=(self.cookie("relay_session", token, accounts.guest_lifetime),))
+
     def logout(self, req, body):
         if not self.rt.accounts:
             return None
@@ -321,7 +341,7 @@ class RelayAPI:
                                    "accounts": ["acct_demo", "acct_basic", "acct_locked"],
                                    "pilot_stripe": pilot.stripe_enabled(user_id),
                                    "pilot_zendesk": pilot.zendesk_domain(user_id) if self.request_worker else None,
-                                   "stripe_cases": stripe_cases})
+                                   "stripe_cases": stripe_cases, "pricing": pricing()})
 
     def list_runs(self, req, user):
         try:
@@ -382,6 +402,9 @@ class RelayAPI:
         user_id = user["id"] if user else None
         request_key = body.get("request_id", uuid.uuid4().hex)
         request = {"message": body.get("message"), "account_id": body.get("account_id", "acct_demo"), "mode": body.get("mode", "demo")}
+        if user and user.get("guest") and (request["mode"] != "demo" or body.get("zendesk_ticket")
+                                           or request["account_id"] == "workspace_invoice"):
+            raise ValueError("Guest workspaces run the demo agent only. Create an account to use live AI or pilot integrations.")
         use_policies = body.get("use_policies", False)
         if not isinstance(use_policies, bool):
             raise ValueError("use_policies must be true or false")

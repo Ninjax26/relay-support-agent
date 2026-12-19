@@ -9,8 +9,9 @@ import unicodedata
 from collections import Counter
 from decimal import Decimal
 from .safety import SIGNALS, negated
+from .claims import check_claims, undeclared
 
-CHECKS = ["cited structured identifiers", "invoice amounts, currencies and settled counts",
+CHECKS = ["structured claims against cited records", "cited structured identifiers", "invoice amounts, currencies and settled counts",
           "account plan and lock state", "export eligibility", "service state and incident region",
           "unexecuted action and refund policy", "unsupported recovery estimates",
           "credential requests", "uncited links and contact details", "prompt disclosure"]
@@ -48,9 +49,18 @@ def billing_requirements(evidence):
     return questions
 
 
-def check_proposal(proposal, evidence):
-    """Return actionable failures using ONLY records cited by this proposal."""
+def check_proposal(proposal, evidence, declared=True):
+    """Return actionable failures using ONLY records cited by this proposal.
+
+    With structured claims, each claim is checked field by field and (when declared=True) every
+    recognised fact in the text must be declared. Reviewer edits pass declared=False: the English
+    rules below still check them, but reviewers are not asked to write claims.
+    """
     findings = []
+    if proposal.get("claims") is not None:
+        findings.extend(check_claims(proposal["claims"], evidence))
+        if declared:
+            findings.extend(undeclared(proposal, proposal["claims"]))
     account = evidence.get("ACCOUNT", {})
     payments = account.get("payments", [])
     invoices = {p["invoice"].upper() for p in payments}

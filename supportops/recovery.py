@@ -120,10 +120,10 @@ def probe_recovery():
     from tempfile import TemporaryDirectory
     from types import SimpleNamespace
 
-    from .deliveries import DeliveryRunner
+    from .connectors.deliveries import DeliveryRunner
     from .jobs import JobRunner
     from .store import Store
-    from .ticket_sandbox import HostedSandboxConnector
+    from .connectors.ticket_sandbox import HostedSandboxConnector
 
     started = time.monotonic()
     with TemporaryDirectory() as directory:

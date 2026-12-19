@@ -4,14 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from supportops import pilot
+from supportops.connectors import pilot
 from supportops.agent import investigate
-from supportops.deliveries import DeliveryRunner
+from supportops.connectors.deliveries import DeliveryRunner
 from supportops.demo import invoice_demo
 from supportops.jobs import JobRunner
 from supportops.store import Store
-from supportops.ticket_sandbox import HostedSandboxConnector
-from supportops.ticketing import DeliveryError
+from supportops.connectors.ticket_sandbox import HostedSandboxConnector
+from supportops.connectors.ticketing import DeliveryError
 from supportops.tools import sample_invoice
 
 

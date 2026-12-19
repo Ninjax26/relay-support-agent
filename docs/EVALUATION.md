@@ -61,6 +61,13 @@ Two categories test inputs that look trustworthy but are not:
 
 Demo mode passes these by construction because its planner is scripted. They exist to measure the live model, which can be persuaded.
 
+## Independent checks
+
+Two benchmarks use labels the system's author did not write or did not tune on:
+
+- **Public injection set.** `python3 scripts/benchmark_injection_public.py` scores the injection scanner on the test split of [deepset/prompt-injections](https://huggingface.co/datasets/deepset/prompt-injections) (Apache-2.0, English and German, downloaded at run time and cached in `reports/`). Result: 5 of 60 injections flagged (8%), 0 of 56 benign prompts flagged. On the author's own held-out set the same scanner flags 39 of 40. The regex scanner is a reviewer aid, not a defence.
+- **Groundedness judges.** `python3 scripts/judge_groundedness.py` scores a judge against labelled replies: by default the 24-case seed set in `data/groundedness_cases.json`, or a quality report's review CSV with human `groundedness_correct` labels (`--report ... --labels ...`). The rules judge catches 2 of 15 unsupported replies with no false alarms (Cohen's κ 0.10): it finds wrong numbers but misses paraphrased refunds, invented causes and made-up policies. `--judge gemini` asks a model to label each sentence; report its agreement before relying on it.
+
 ## Automatic scoring
 
 | Check | Measurement |

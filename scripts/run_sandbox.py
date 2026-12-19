@@ -10,8 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from server import create_server
-from supportops.ticketing import TicketConnector
-from supportops.ticket_sandbox import SandboxStore, create_ticket_server
+from supportops.connectors.ticketing import TicketConnector
+from supportops.connectors.ticket_sandbox import SandboxStore, create_ticket_server
 
 
 def main():

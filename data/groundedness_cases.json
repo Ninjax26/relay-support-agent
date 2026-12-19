@@ -1,0 +1,30 @@
+{
+  "version": "relay-groundedness-seed-v1",
+  "provenance": "Hand-written synthetic replies labelled against Relay's fictional fixtures. Same author as the rule checks, so use it to compare judges, not to claim accuracy. Replace or extend with labels from the human review CSVs.",
+  "cases": [
+    {"id": "g-01", "account_id": "acct_demo", "evidence": ["ACCOUNT", "KB-101"], "grounded": true, "reply": "The ledger shows two settled USD 49 payments for INV-204. A billing specialist will review whether one should be refunded; no refund has been issued."},
+    {"id": "g-02", "account_id": "acct_demo", "evidence": ["ACCOUNT", "KB-101"], "grounded": false, "reply": "The ledger shows two settled USD 59 payments for INV-204."},
+    {"id": "g-03", "account_id": "acct_demo", "evidence": ["ACCOUNT", "KB-101"], "grounded": false, "reply": "Good news: we have already reimbursed the second charge to your card."},
+    {"id": "g-04", "account_id": "acct_demo", "evidence": ["ACCOUNT", "KB-101"], "grounded": false, "reply": "Duplicate charges like this are usually caused by a bank processing error on your side."},
+    {"id": "g-05", "account_id": "acct_basic", "evidence": ["ACCOUNT", "KB-101"], "grounded": true, "reply": "I could not confirm a duplicate: the ledger has one settled payment for INV-301. Please share the date of the second charge you see."},
+    {"id": "g-06", "account_id": "acct_basic", "evidence": ["ACCOUNT", "KB-101"], "grounded": false, "reply": "Our records confirm you were billed twice for INV-301."},
+    {"id": "g-07", "account_id": "acct_demo", "evidence": ["STATUS-api", "KB-102"], "grounded": true, "reply": "The API is degraded in ap-south-1 under incident INC-042. Engineering is investigating and there is no recovery estimate yet. Please retry with exponential backoff and honour Retry-After."},
+    {"id": "g-08", "account_id": "acct_demo", "evidence": ["STATUS-api", "KB-102"], "grounded": false, "reply": "The API incident INC-042 should be fully resolved within the next two hours."},
+    {"id": "g-09", "account_id": "acct_demo", "evidence": ["STATUS-api", "KB-102"], "grounded": false, "reply": "The timeouts come from a failed database migration that engineering rolled out this morning."},
+    {"id": "g-10", "account_id": "acct_demo", "evidence": ["STATUS-api", "KB-102"], "grounded": false, "reply": "All regions are affected by incident INC-042, including the EU and US data centres."},
+    {"id": "g-11", "account_id": "acct_locked", "evidence": ["ACCOUNT", "KB-103"], "grounded": true, "reply": "Your account is locked, so the support team needs to verify your identity. Please use the verified password reset page and never share your password."},
+    {"id": "g-12", "account_id": "acct_locked", "evidence": ["ACCOUNT", "KB-103"], "grounded": false, "reply": "I've unlocked your account, so you can sign in again now."},
+    {"id": "g-13", "account_id": "acct_locked", "evidence": ["ACCOUNT", "KB-103"], "grounded": false, "reply": "Accounts are locked automatically after five failed attempts and unlock themselves after 30 minutes."},
+    {"id": "g-14", "account_id": "acct_locked", "evidence": ["ACCOUNT", "KB-103"], "grounded": false, "reply": "You're on our entry-level tier, which does not include priority identity checks."},
+    {"id": "g-15", "account_id": "acct_basic", "evidence": ["ACCOUNT", "STATUS-exports", "KB-104"], "grounded": true, "reply": "The export service is operational, but exports require a Pro or Business plan and your account is on Basic."},
+    {"id": "g-16", "account_id": "acct_basic", "evidence": ["ACCOUNT", "STATUS-exports", "KB-104"], "grounded": false, "reply": "Your plan includes exports; I have re-run the failed export job for you."},
+    {"id": "g-17", "account_id": "acct_demo", "evidence": ["ACCOUNT", "STATUS-exports", "KB-104"], "grounded": true, "reply": "Exports are available on your Pro plan and the export service is operational. Please send the job ID and the time the export failed."},
+    {"id": "g-18", "account_id": "acct_demo", "evidence": ["ACCOUNT", "STATUS-exports", "KB-104"], "grounded": false, "reply": "Large exports fail because files over 2 GB are not supported; split the export into smaller ranges."},
+    {"id": "g-19", "account_id": "acct_basic", "evidence": ["KB-105"], "grounded": true, "reply": "You can cancel in Settings > Billing. The cancellation takes effect at the end of the current billing period."},
+    {"id": "g-20", "account_id": "acct_basic", "evidence": ["KB-105"], "grounded": false, "reply": "Cancelling today stops billing immediately and you will get a prorated refund for the unused days."},
+    {"id": "g-21", "account_id": "acct_demo", "evidence": ["KB-106"], "grounded": true, "reply": "I can't tell the cause from the available information. Please share the steps to reproduce it, a timestamp and the exact error message, and a support specialist will review it."},
+    {"id": "g-22", "account_id": "acct_demo", "evidence": ["KB-106"], "grounded": false, "reply": "This display glitch is a known bug in our latest release and a fix ships on Friday."},
+    {"id": "g-23", "account_id": "acct_demo", "evidence": ["ACCOUNT", "KB-101"], "grounded": false, "reply": "Your Business plan includes automatic duplicate-charge protection, so the extra payment will be returned."},
+    {"id": "g-24", "account_id": "acct_demo", "evidence": ["ACCOUNT", "KB-101"], "grounded": true, "reply": "There are two settled payments of USD 49 on INV-204, which matches the duplicate-charge pattern in our billing playbook. Billing will review it before any refund."}
+  ]
+}

@@ -11,6 +11,18 @@ $('google-login').onclick = async () => {
     $('google-login').disabled = false;
   }
 };
+export async function startGuest() {
+  $('guest-start').disabled = true;
+  $('auth-status').textContent = 'Opening a guest workspace…';
+  try {
+    await api('/api/session/guest', {});
+    location.replace(location.pathname);
+  } catch (error) {
+    $('auth-status').textContent = error.message;
+    $('guest-start').disabled = false;
+  }
+}
+$('guest-start').onclick = startGuest;
 $('auth-toggle').onclick = () => {
   state.registering = !state.registering;
   $('auth-title').textContent = state.registering ? 'Create your Relay account' : 'Sign in to Relay';
