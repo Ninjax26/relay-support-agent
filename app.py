@@ -86,7 +86,8 @@ def create_app(runtime_factory=hosted_runtime):
             healthy = recovery_status(runtime_factory().store)["healthy"]
         except Exception:
             healthy = False
-        return ({"status": "ok" if healthy else "unhealthy"}, 200 if healthy else 503,
+        return ({"status": "ok" if healthy else "unhealthy", "mode": "best_effort", "healthy": healthy},
+                200 if healthy else 503,
                 {"Cache-Control": "no-store"})
 
     def serve(route):

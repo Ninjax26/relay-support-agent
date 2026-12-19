@@ -62,3 +62,7 @@ python3 -m unittest discover -s tests -q
 ```
 
 Tests use controlled provider responses to exercise exact opaque-metadata preservation, saved-state reopening, cumulative budgets, provider/request/configuration mismatch, atomic rollback, same-process stale-worker races, saved completion recovery, HTTP idempotency, capacity guards, corruption and public-data exclusion. They do not establish real Gemini/OpenAI recovery quality or token savings; that requires credentials and separate live failure-injection validation. This feature does not add streaming or cancellation.
+
+## Hosted recovery
+
+Hosted recovery runs on a best-effort basis through GitHub Actions once a day at 04:37 UTC. GitHub does not guarantee cron timing. For production, run `scripts/recovery_worker.py` on a persistent host or use a platform scheduler.
