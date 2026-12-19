@@ -191,6 +191,7 @@ def report_metadata(dataset, split, mode, selected, provider=None):
             "embedding_model": EMBEDDING_MODEL if retrieval_mode != "bm25" else None,
             "embedding_dimensions": DIMENSIONS if retrieval_mode != "bm25" else None,
             "rrf_k": RRF_K if retrieval_mode == "hybrid" else None,
+            "fallback_model": os.getenv("GEMINI_FALLBACK_MODEL", "").strip() if provider == "gemini" else None,
             "configured_model": os.environ.get("GEMINI_MODEL", "gemini-3.8-flash") if provider == "gemini" else os.environ.get("OPENAI_MODEL", "gpt-4.1-mini") if provider == "openai" else "deterministic-demo",
             "limitations": ["Synthetic cases labeled against fixtures; not independently human-validated.", "Automatic checks measure routing, evidence coverage and English text proxies, not semantic answer correctness.", "A limited run does not represent the entire test split.", "Usage for failed requests may be missing; recorded token totals are not monetary cost."]}
 

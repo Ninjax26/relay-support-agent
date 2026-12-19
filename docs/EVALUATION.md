@@ -34,6 +34,24 @@ python3 evals.py --suite quality --live --provider gemini --prompt-key --split t
 
 The original `python3 evals.py` command retains the ten-case deterministic regression suite used by CI. Quality reports never overwrite existing results. Use a new output filename for each run.
 
+## Measuring live Gemini performance
+
+Use a server-side key or the hidden prompt. This example keeps retrieval local, bounds each Gemini request to 20 seconds and spaces model requests across cases. Run the single case first. Review the trace before spending quota on the full split.
+
+```sh
+export GEMINI_MODEL=gemini-3.1-flash-lite GEMINI_FALLBACK_MODEL=gemini-2.5-flash-lite
+export GEMINI_TIMEOUT_SECONDS=20 RELAY_RETRIEVAL_MODE=bm25
+python3 evals.py --suite quality --live --provider gemini --prompt-key --split test --limit 1 --output reports/canary.json
+python3 evals.py --suite quality --live --provider gemini --prompt-key --split test --request-spacing 4.3 --output reports/live41.json
+python3 scripts/live_metrics.py reports/live41.json
+```
+
+The active investigation budget is 180 seconds including pacing and saved active time. Gemini checks the remaining budget before each generation and retry and discards late results. Network timeouts bound socket operations. A blocking system call can still return after its allotted time. On a timeout, transient server error or missing model the optional fallback takes over the pending generation. It receives the same case history. A quota or authentication error stops the attempt. No scripted answer replaces a failed live case.
+
+Each trace step has `model_ms` and tool `duration_ms`. The `model_attempts` records include the selected model, duration, pacing time and reported usage. Durations include retries and pacing. A fallback can add another generation attempt to a single step. The CLI stops on quota errors. After quota resets, repeat the same command with `--resume-from reports/live41.json` and a new output filename. Completed answers stay frozen, including incorrect routes.
+
+Report correct routes over attempts, including execution failures. The evidence proxy requires all expected citations, no unknown citations, successful verification and a human-review stop. Read each reply against its sources before judging factual groundedness. The metrics script estimates standard text cost from reported tokens at [Google's per-model rates](https://ai.google.dev/gemini-api/docs/pricing). It excludes unsuccessful cases, returns null for incomplete usage or unknown rates, and cannot infer actual billing or free-tier discounts. Keep raw JSON and review sheets local.
+
 ## Poisoned policies and contradictory claims
 
 Two categories test inputs that look trustworthy but are not:

@@ -98,6 +98,44 @@ class GeminiTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, expected):
                     GeminiPlanner().request_json(object())
 
+    def test_timeout_switches_once_and_records_both_attempts(self):
+        call = {"id": "case", "function": {"name": "lookup_account", "arguments": "{}"}}
+        payload = {"choices": [{"message": {"tool_calls": [call]}}]}
+        env = {"GEMINI_API_KEY": "fixture", "GEMINI_MODEL": "first", "GEMINI_FALLBACK_MODEL": "second"}
+        replies = [TimeoutError(), io.BytesIO(json.dumps(payload).encode())]
+        with patch.dict(os.environ, env, clear=True), patch("urllib.request.urlopen", side_effect=replies) as send:
+            planner = GeminiPlanner()
+            response = planner.respond([{"role": "user", "content": "help"}])
+        self.assertEqual([json.loads(c.args[0].data)["model"] for c in send.call_args_list], ["first", "second"])
+        self.assertEqual([(r["model"], r["ok"]) for r in planner.attempts], [("first", False), ("second", True)])
+        self.assertTrue(all(r["ms"] >= 0 for r in planner.attempts))
+        self.assertEqual(len(response["output"]), 1)
+
+    def test_expired_budget_blocks_fallback_and_caps_network_timeout(self):
+        env = {"GEMINI_API_KEY": "fixture", "GEMINI_FALLBACK_MODEL": "backup"}
+        clock = [10.0]
+
+        def delayed(request, timeout):
+            self.assertEqual(timeout, 2.0)
+            clock[0] += 3
+            raise TimeoutError()
+
+        with patch.dict(os.environ, env, clear=True), patch("time.monotonic", side_effect=lambda: clock[0]), \
+                patch("urllib.request.urlopen", side_effect=delayed) as send:
+            planner = GeminiPlanner()
+            planner.deadline = 12
+            with self.assertRaisesRegex(RuntimeError, "time budget"):
+                planner.respond([])
+            send.assert_called_once()
+
+    def test_quota_cannot_trigger_fallback(self):
+        env = {"GEMINI_API_KEY": "fixture", "GEMINI_FALLBACK_MODEL": "backup"}
+        error = urllib.error.HTTPError("https://example.invalid", 429, "quota", {}, io.BytesIO())
+        with patch.dict(os.environ, env, clear=True), patch("urllib.request.urlopen", side_effect=error) as send:
+            with self.assertRaisesRegex(RuntimeError, "quota"):
+                GeminiPlanner().respond([])
+            send.assert_called_once()
+
     def test_timeout_configuration_is_bounded(self):
         for value in ["abc", "0", "61", "nan"]:
             with self.subTest(value=value), patch.dict(os.environ, {"GEMINI_API_KEY": "test-only-key", "GEMINI_TIMEOUT_SECONDS": value}, clear=True):

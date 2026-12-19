@@ -1,4 +1,5 @@
 """Deterministic regression evaluation; not a measure of live LLM quality."""
+import time
 import hashlib
 import json
 import argparse
@@ -7,7 +8,7 @@ import getpass
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from supportops.agent import investigate, provider_config
+from supportops.agent import GeminiPlanner, investigate, provider_config
 from supportops.evaluation import load_cases, evaluate, report_metadata, write_report, resume_results
 
 CASES = [
@@ -23,6 +24,27 @@ CASES = [
     ("Cancel my subscription", "acct_basic", "billing_review", "ACCOUNT"),
 ]
 
+def paced_agent(interval):
+    """Space Gemini request starts across cases in this sequential CLI process."""
+    last = None
+
+    def pace(deadline):
+        nonlocal last
+        now = time.monotonic()
+        delay = max(0, last + interval - now) if last is not None else 0
+        if delay:
+            time.sleep(min(delay, max(0, deadline - now)))
+        last = time.monotonic()
+        return last - now
+
+    def run(*args, **kwargs):
+        planner = GeminiPlanner()
+        planner.before_request = pace
+        return investigate(*args, planner=planner, **kwargs)
+
+    return run
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Evaluate agent routing and required evidence, not full answer groundedness.")
     parser.add_argument("--live", action="store_true", help="Use actual LLM calls; requires server-side credentials and incurs provider charges")
@@ -35,7 +57,13 @@ if __name__ == "__main__":
     parser.add_argument("--output", help="Quality report .json path; a human-review CSV is also created")
     parser.add_argument("--validate", action="store_true", help="Validate the quality dataset without running agents")
     parser.add_argument("--resume-from", type=Path, help="Reuse completed answers from a matching quality report")
+    parser.add_argument("--request-spacing", type=float, default=0,
+                        help="Minimum seconds between Gemini request starts during live quality runs (0–60)")
     args = parser.parse_args()
+    if not 0 <= args.request_spacing <= 60:
+        parser.error("--request-spacing must be in [0, 60]")
+    if args.request_spacing and not (args.live and args.provider == "gemini" and args.suite == "quality"):
+        parser.error("--request-spacing needs --suite quality --live --provider gemini")
     if args.resume_from and (args.suite != "quality" or args.validate):
         parser.error("--resume-from requires a quality run")
     if not 1 <= args.repeat <= 5:
@@ -73,6 +101,8 @@ if __name__ == "__main__":
             parser.error("Use a new .json report path; existing reports must not be overwritten")
         metadata = {**report_metadata(dataset, args.split, mode, len(selected), provider_config()["provider"] if args.live else None),
                     "is_subset": len(selected) < len(quality_cases), "split_total": len(quality_cases)}
+        if args.request_spacing:
+            metadata["request_spacing_seconds"] = args.request_spacing
         previous, parent = {}, None
         if args.resume_from:
             try:
@@ -82,7 +112,8 @@ if __name__ == "__main__":
             except (OSError, KeyError, TypeError, ValueError) as exc:
                 parser.error(f"Invalid prior report: {exc}")
         report = {**metadata, "parent_sha256": parent,
-                  **evaluate(selected, mode=mode, repeats=args.repeat, previous=previous)}
+                  **evaluate(selected, mode=mode, repeats=args.repeat, previous=previous,
+                             agent=paced_agent(args.request_spacing) if args.request_spacing else investigate)}
         paths = write_report(report, output, selected)
         summary = {key: value for key, value in report.items() if key not in {"results", "fixture_sha256"}}
         summary["files"] = [str(path) for path in paths]

@@ -14,6 +14,36 @@ class EvaluationTests(unittest.TestCase):
         self.case = next(case for case in self.dev if case["id"] == "billing-01")
         self.run = investigate(self.case["issue"], self.case["account_id"])
 
+    def test_live_metrics_keep_failures_in_route_denominator(self):
+        from scripts.live_metrics import metrics
+        usage = {"input_tokens": 1000, "output_tokens": 100}
+        call = {"model": "gemini-3.1-flash-lite", "ok": True, "usage": usage}
+        checks = dict.fromkeys(["action", "citation_validity", "citation_coverage", "verification_boundary"], True)
+        row = {"run": {"model_attempts": [call]}, "wall_ms": 1500, "completed": True, "usage_partial": False,
+               "grade": {"passed": True, "checks": checks}}
+        report = {"mode": "live", "provider": "gemini", "configured_model": call["model"], "planned": 3,
+                  "results": [row, {"completed": False, "run": {}}]}
+        summary = metrics(report)
+        self.assertEqual((summary["routes_correct_of_attempted"], summary["attempted"]), (1, 2))
+        self.assertEqual(summary["evidence_proxy_of_completed"], 1)
+        self.assertEqual(summary["estimated_standard_usd_per_completion"], .0004)
+        self.assertEqual(summary["median_completed_seconds"], 1.5)
+        call["model"] = "unknown"
+        self.assertIsNone(metrics(report)["estimated_standard_usd_per_completion"])
+
+    def test_rate_pacing_shares_clock_across_cases_and_respects_deadline(self):
+        from unittest.mock import patch
+        from evals import paced_agent
+        clock = [1.0]
+        def advance(seconds):
+            clock[0] += seconds
+        def simulate(planner):
+            return planner.before_request(6.0)
+        with patch("evals.GeminiPlanner"), patch("evals.investigate", side_effect=simulate), \
+                patch("evals.time.monotonic", side_effect=lambda: clock[0]), patch("evals.time.sleep", side_effect=advance):
+            run = paced_agent(4)
+            self.assertEqual([run(), run(), run()], [0, 4, 1])
+
     def test_split_integrity_and_unique_cases(self):
         _, test = load_cases("test")
         self.assertEqual(len(self.dev), 41)
