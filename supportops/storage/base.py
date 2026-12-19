@@ -41,6 +41,8 @@ class StoreBase:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS recovery_outcome (
+                singleton INTEGER PRIMARY KEY, failed INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS recovery_passes (
                 completed_at BIGINT PRIMARY KEY, gap_seconds BIGINT, queued_seconds BIGINT, delivery_seconds BIGINT);
             CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, run_id TEXT UNIQUE NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL);

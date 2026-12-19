@@ -1,7 +1,7 @@
 name: Recover queued investigations
 on:
   schedule:
-    - cron: '13,43 * * * *'
+    - cron: '37 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -24,8 +24,7 @@ jobs:
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${ENDPOINT}" | jq -er .value)
           echo "::add-mask::$token"
           result=$(curl -fsS --max-time 305 -X POST -H "Authorization: Bearer $token" "$ENDPOINT")
-          jq -e '.status == "ok"' <<< "$result"
+          jq -se 'length == 1 and .[0].status == "ok"' <<< "$result"
           if jq -e '.late == true' <<< "$result"; then
-            echo "::error::Recovery succeeded after a gap or queue delay of at least 45 minutes. Check the independent worker."
-            exit 1
+            echo "::notice::Recovery succeeded after a gap or queue delay of at least 45 minutes."
           fi

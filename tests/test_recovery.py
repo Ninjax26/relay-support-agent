@@ -62,7 +62,7 @@ class RecoveryContract:
 
     def test_heartbeat_ages_and_recovery_after_delay(self):
         server = runtime(self.store)
-        self.assertFalse(recovery_status(self.store)["healthy"])
+        self.assertTrue(recovery_status(self.store)["healthy"])
         run = server.jobs.submit(REQUEST, "test", user_id="alice")["id"]
         self.assertFalse(recover(server))
         self.store.decide(run, "approve", server.deliveries.connector.destination)
@@ -70,7 +70,8 @@ class RecoveryContract:
         last = recovery_status(self.store)["last_success"]
         with patch("supportops.recovery.time.time", return_value=last + MAX_LAG + 5):
             late = recovery_status(self.store)
-            self.assertFalse(late["healthy"])
+            self.assertTrue(late["healthy"])
+            self.assertEqual(late["mode"], "best_effort")
             self.assertGreaterEqual(late["oldest_queued_seconds"], MAX_LAG)
             self.assertGreaterEqual(late["delivery_lag_seconds"], MAX_LAG)
             self.assertTrue(recover(server))
@@ -86,6 +87,9 @@ class RecoveryContract:
             with self.assertRaises(RuntimeError):
                 recover(server)
         self.assertIsNone(recovery_status(self.store)["last_success"])
+        self.assertFalse(recovery_status(self.store)["healthy"])
+        recover(server)
+        self.assertTrue(recovery_status(self.store)["healthy"])
 
     def test_cursor_unicode_and_workspace_isolation(self):
         for user in ("alice", "bob"):
@@ -123,14 +127,18 @@ class SQLiteRecovery(RecoveryContract, unittest.TestCase):
         server = runtime(self.store)
         client = create_app(lambda: server).test_client()
         url = "/api/recovery/health"
+        self.assertEqual(client.get(url).status_code, 200)
+        with patch.object(server.deliveries, "run_one", side_effect=RuntimeError("unavailable")):
+            with self.assertRaises(RuntimeError):
+                recover(server)
         self.assertEqual(client.get(url).status_code, 503)
         recover(server)
         response = client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json(), {"status": "ok"})
+        self.assertEqual(response.get_json(), {"status": "ok", "mode": "best_effort", "healthy": True})
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         with patch("supportops.recovery.time.time", return_value=int(time.time()) + MAX_LAG):
-            self.assertEqual(client.get(url).status_code, 503)
+            self.assertEqual(client.get(url).status_code, 200)
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -163,7 +171,7 @@ class PostgresRecovery(RecoveryContract, unittest.TestCase):
             )
             self.assertEqual(result.returncode, expected, result.stderr)
 
-        worker("--check", expected=1)
+        worker("--check")
         run = self.store.enqueue(REQUEST, "isolated", user_id="alice")["id"]
         worker("--once")
         self.assertEqual(self.store.get(run)["status"], "awaiting_approval")

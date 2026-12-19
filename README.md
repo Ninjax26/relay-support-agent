@@ -61,7 +61,9 @@ Open **Workspace policies** to upload a UTF-8 text or Markdown file or paste a p
 
 Relay snapshots the selected policy library when a run is queued. Removing a policy affects future runs. Saved traces, retries, and resumed runs retain the original evidence.
 
-The browser starts processing each queued run and polls for saved progress. Reopening a case can restart a pending request. With the browser closed, [hosted recovery](docs/SCALING.md#hosted-recovery) relies on a best-effort GitHub Actions schedule targeting two passes per hour. Operators can run a separate persistent worker for more frequent recovery. Review decisions and help-desk receipts are saved with the case.
+The browser starts processing each queued run and polls for saved progress. Reopening a case can restart a pending request. See [hosted recovery](docs/SCALING.md#hosted-recovery) for background processing. Review decisions and help-desk receipts are saved with the case.
+
+Hosted recovery runs on a best-effort basis through GitHub Actions once a day at 04:37 UTC. GitHub does not guarantee cron timing. For production, run `scripts/recovery_worker.py` on a persistent host or use a platform scheduler.
 
 ## Live AI mode
 

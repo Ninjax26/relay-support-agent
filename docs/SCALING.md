@@ -71,17 +71,19 @@ This improves concurrency on a local machine. It does not turn the standard-libr
 
 ## Hosted recovery
 
-The hosted Flask service uses PostgreSQL. The browser requests immediate processing and allows small process requests to finish during navigation. As a fallback, GitHub Actions requests a recovery pass at minutes 13 and 43 UTC each hour. GitHub can delay or skip scheduled jobs, so this interval is a target. The workflow uses a short-lived OIDC token with the production endpoint as its audience. Set `RELAY_RECOVERY_REPOSITORY_ID` to the numeric GitHub repository ID and configure the production origin. The server also checks the workflow path and main branch. Other deployments must change the pinned workflow identity and URL before enabling the worker.
+The hosted Flask service uses PostgreSQL. The browser requests immediate processing and allows small process requests to finish during navigation.
+
+Hosted recovery runs on a best-effort basis through GitHub Actions once a day at 04:37 UTC. GitHub does not guarantee cron timing. For production, run `scripts/recovery_worker.py` on a persistent host or use a platform scheduler.
+
+The workflow uses a short-lived OIDC token with the production endpoint as its audience. Set `RELAY_RECOVERY_REPOSITORY_ID` to the numeric GitHub repository ID and configure the production origin. The server also checks the workflow path and main branch. Other deployments must change the pinned workflow identity and URL before enabling the worker.
 
 ### Independent worker
 
 On a persistent host, install `requirements.txt` and run `python scripts/recovery_worker.py` under a process supervisor. Supply the same `DATABASE_URL`, `RELAY_PUBLIC_ORIGIN`, provider and delivery settings as the hosted application through the host's secret manager. The worker processes real queued work in the configured database. Start with a separate staging database and synthetic cases. Deploying the web application alone does not start this process.
 
-The worker runs immediately and waits 60 seconds between passes. An external timer can instead invoke it with `--once`. Exit code 1 indicates a completed pass with a delay of at least 45 minutes. Exit code 2 indicates an execution error. Scheduled GitHub runs also report a late pass as a failure after processing work.
+The worker runs immediately and waits 60 seconds between passes. An external timer can instead invoke it with `--once`. Exit code 1 indicates a completed pass with a delay of at least 45 minutes. Exit code 2 indicates an execution error. GitHub Actions records delays as notices.
 
-Monitor `GET /api/recovery/health` from an independent uptime service. It returns 503 before the first successful pass, when checks fail, or when the heartbeat, oldest queued investigation or pending delivery reaches 45 minutes. Otherwise it returns 200. The public response omits case details and metrics. Use `python scripts/recovery_worker.py --check` for aggregate timings and the maximum completed gap over the past 48 hours. A successful check describes current health only. The database retains four days of pass timing data.
-
-Before relying on the schedule, monitor for 48 hours from the first successful pass. Check for gaps of 45 minutes or more, including the time since the last pass. Close the originating tab after submitting a synthetic investigation, confirm it reaches review, approve it and close the tab again. Verify that the sandbox receives exactly one ticket across subsequent passes.
+The public `GET /api/recovery/health` endpoint reports best-effort mode and returns 503 if the last pass failed or the check itself fails. Before the first pass the endpoint is healthy. Use `python scripts/recovery_worker.py --check` to inspect the last success, queue ages and largest completed gap over 48 hours. These timings are diagnostic only.
 
 ### Processing limits
 

@@ -60,15 +60,32 @@ def recovery_status(store):
         last = db.execute("SELECT MAX(completed_at) FROM recovery_passes").fetchone()[0]
         gap = db.execute("SELECT MAX(gap_seconds) FROM recovery_passes WHERE completed_at>=?",
                          (now - WINDOW,)).fetchone()[0]
+        outcome = db.execute("SELECT failed FROM recovery_outcome WHERE singleton=1").fetchone()
         queued, delivery = _backlog(db, now)
     age = max(0, now - last) if last is not None else None
-    healthy = age is not None and max(age, queued, delivery) < MAX_LAG
-    return {"healthy": healthy, "last_success": last, "heartbeat_age_seconds": age,
+    healthy = outcome is None or not outcome[0]
+    return {"mode": "best_effort", "healthy": healthy, "last_success": last, "heartbeat_age_seconds": age,
             "oldest_queued_seconds": queued, "delivery_lag_seconds": delivery,
             "max_completed_gap_seconds_48h": gap}
 
 
+def _record_outcome(db, failed):
+    db.execute("""INSERT INTO recovery_outcome (singleton, failed) VALUES (1, ?)
+                  ON CONFLICT (singleton) DO UPDATE SET failed=excluded.failed""", (int(failed),))
+
+
 def recover(runtime):
+    try:
+        return _run_pass(runtime)
+    except Exception:
+        # Keep the original failure even if storage itself is unavailable.
+        from contextlib import suppress
+        with suppress(Exception), runtime.jobs.store.connect() as db:
+            _record_outcome(db, True)
+        raise
+
+
+def _run_pass(runtime):
     # Reserve most of the function budget for the last job claimed.
     store = runtime.jobs.store
     started = time.monotonic()
@@ -89,6 +106,7 @@ def recover(runtime):
         gap = max(0, now - last) if last is not None else None
         db.execute("""INSERT INTO recovery_passes (completed_at,gap_seconds,queued_seconds,delivery_seconds)
                       VALUES (?,?,?,?) ON CONFLICT (completed_at) DO NOTHING""", (now, gap, queued, delivery))
+        _record_outcome(db, False)
         db.execute("DELETE FROM recovery_passes WHERE completed_at<?", (now - 2 * WINDOW,))
     return max(gap or 0, queued, delivery) >= MAX_LAG
 
