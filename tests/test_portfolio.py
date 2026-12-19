@@ -135,6 +135,15 @@ class GroundednessTests(unittest.TestCase):
             verdict = GeminiJudge(key="test-key").judge(reply, fixture_evidence("acct_demo", ["STATUS-api"]))
         self.assertEqual(verdict, {"grounded": False, "unsupported": ["It will be fixed by Friday."]})
 
+    def test_incomplete_judge_results_are_never_scored_as_grounded(self):
+        valid = {"index": 1, "supported": True}
+        for labels in ([valid], [valid, valid], [valid, {"index": 2, "supported": "false"}],
+                       [valid, {"index": 3, "supported": True}]):
+            body = {"choices": [{"message": {"content": json.dumps({"sentences": labels})}}]}
+            with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(body).encode())):
+                with self.assertRaisesRegex(RuntimeError, "invalid sentence labels"):
+                    GeminiJudge(key="fixture").judge("First. Second.", {})
+
     def test_seed_set_is_well_formed(self):
         data = json.loads((ROOT / "data/groundedness_cases.json").read_text())
         self.assertEqual(len({case["id"] for case in data["cases"]}), len(data["cases"]))

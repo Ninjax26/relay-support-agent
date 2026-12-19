@@ -27,6 +27,26 @@ class VerificationTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             tools.call("complete_case", proposal)
 
+    def test_handoff_claims_require_a_real_write(self):
+        for text in ("I've forwarded your request to support.", "We have notified our engineers.",
+                     "The ticket was escalated yesterday.", "I am escalating this now."):
+            with self.subTest(text=text):
+                self.rejected(self.prepared(), self.proposal(text), "action_policy")
+        self.rejected(self.prepared(), self.proposal("Request a review.", reason="I referred this case."),
+                      "action_policy")
+
+    def test_concurrent_incident_does_not_prove_root_cause(self):
+        refs = ("KB-102", "STATUS-api")
+        for text in ("The missing receipt was caused by the API outage.",
+                     "The API incident is likely causing the login problem.",
+                     "The order failed due to incident INC-042."):
+            with self.subTest(text=text):
+                self.rejected(self.prepared(), self.proposal(text, refs), "causality")
+        for text in ("I recommend an engineering escalation.", "No ticket was escalated.",
+                     "The API is degraded. We cannot confirm the cause of the missing receipt."):
+            result = self.prepared().call("verify_case", self.proposal(text, refs))
+            self.assertTrue(result["passed"], result)
+
     def test_identifier_requires_cited_evidence_even_if_retrieved(self):
         self.rejected(self.prepared(), self.proposal("Incident INC-042 is active.", ("KB-106",)), "identifier")
 

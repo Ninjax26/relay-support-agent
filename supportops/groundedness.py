@@ -76,9 +76,14 @@ class GeminiJudge:
             labels = json.loads(payload["choices"][0]["message"]["content"])["sentences"]
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, TypeError, ValueError) as exc:
             raise RuntimeError(f"Gemini judge failed: {type(exc).__name__}") from None
-        unsupported = [parts[item["index"] - 1] for item in labels
-                       if not item.get("supported") and isinstance(item.get("index"), int) and 1 <= item["index"] <= len(parts)]
-        return {"grounded": not unsupported and len(labels) >= len(parts), "unsupported": unsupported}
+        # One decision per sentence. Missing or duplicate indexes are judge errors.
+        if not parts or not isinstance(labels, list) or len(labels) != len(parts) or any(
+            not isinstance(item, dict) or type(item.get("index")) is not int
+            or type(item.get("supported")) is not bool for item in labels
+        ) or {item["index"] for item in labels} != set(range(1, len(parts) + 1)):
+            raise RuntimeError("Gemini judge returned invalid sentence labels")
+        unsupported = [parts[item["index"] - 1] for item in labels if not item["supported"]]
+        return {"grounded": not unsupported, "unsupported": unsupported}
 
 
 def agreement(pairs):

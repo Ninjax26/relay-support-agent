@@ -107,7 +107,17 @@ def check_proposal(proposal, evidence, declared=True):
                 continue
             lower = clause.lower()
             # No mutation tools exist: positive completion claims are unsupported.
+            # A concurrent incident cannot establish what caused an individual symptom.
+            causal = re.search(
+                r"\b(?:caused by|due to|because of|attributed to) (?:the |our |an? )?"
+                r"(?:current |ongoing |active |recent )*(?:api (?:service )?(?:degradation|incident|outage|timeouts?)|incident inc-\d+)"
+                r"|\b(?:incident inc-\d+|api (?:service )?(?:degradation|outage|incident)) "
+                r"(?:is |was |has )?(?:likely |probably )?(?:caused|causing|the cause of)\b", lower)
+            if causal and not negated(clause, causal.start()):
+                fail("causality", field, causal[0], [], "Report the incident separately. Records do not establish causation.")
             completed = [
+                r"\b(?:i|we)(?:'ve| have| am| are)? (?:already )?(?:escalated|escalating|forwarded|forwarding|notified|contacted|sent|referred|filed)\b",
+                r"\b(?:case|request|issue|incident|ticket|report) (?:was|has been|is being) (?:escalated|forwarded|filed|sent|referred)\b",
                 r"\b(?:i|we) (?:have |already )?(?:issued|processed|completed|approved) (?:a |the |your )?refund\b",
                 r"\b(?:i|we) (?:have |already )?(?:unlocked|cancelled|canceled|rerun|restarted)\b",
                 r"\b(?:(?:your|the|a) )?refund (?:has been |was |is (?:now )?)(?:issued|processed|completed|approved)\b",

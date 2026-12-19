@@ -133,3 +133,32 @@ python3 scripts/review_quality.py reports/continued.json reports/continued.revie
 ```
 
 Annotate the final CSV after the full run. Earlier files stay unchanged. Compare each answer with the cited records and the issue. Mark groundedness and usefulness yes or no, and mark abstention yes, no or na. The complete-review check rejects partial runs, blank ratings, changed answers, mismatched citations and altered evidence. It cannot verify a reviewer's judgment.
+
+## Independent intent sample
+
+The [Bitext customer support dataset](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/tree/430d1a89bd93bd1fa23c16f29dd53e73f0087443) provides third-party synthetic messages and intent labels. Download the CSV at the linked revision into the ignored reports directory. Relay validates its SHA-256 digest, removes duplicate instructions and excludes exact matches with the internal quality suite. It selects the lowest SHA-256 message hashes in each group before calling the model. Reference answers and labels stay out of the planner input.
+
+| Source intent | Relay reviewer | Cases |
+| --- | --- | ---: |
+| payment_issue, get_refund | Billing | 4 each |
+| recover_password | Identity | 8 |
+| contact_human_agent, contact_customer_service | Support | 4 each |
+
+Relay supplies the queue mapping and the same synthetic Basic account for every example. This measures transfer across three queues. It does not cover technical escalation, export failures, or represent the frequency of real traffic. The source is a public training dataset and may have been seen by the model.
+
+With the Gemini environment above, run the sampler without model calls first. The two live commands consume quota and send synthetic examples to Google.
+
+```sh
+python3 scripts/benchmark_external_routes.py reports/bitext.csv
+python3 scripts/benchmark_external_routes.py reports/bitext.csv --live --output reports/external.json
+python3 scripts/live_metrics.py reports/external.json
+python3 scripts/score_replies.py reports/external.json --output reports/external-judge.jsonl
+```
+
+The judge sees each completed reply and its cited evidence only. A missing, repeated or malformed sentence label stops scoring. The JSONL file preserves preceding judgments. Report the judged denominator separately from total attempts. A model grading its own responses needs independent human validation.
+
+## Routing error analysis
+
+The earlier Flash-Lite baseline missed 12 of 41 expected routes. Five payment cases and four access cases went to general support. One export issue went to identity review because the account was locked. Two ambiguous issues went to engineering after the model observed an API incident. The revised instructions separate who should review a request from which facts the records confirm. Sandbox invoices retain their own evidence-based routing rule.
+
+The internal 41 cases have informed error analysis. Future runs on those cases are regression measurements. The external sample uses a separate source and remains a small transfer check.
