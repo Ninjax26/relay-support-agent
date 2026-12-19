@@ -26,5 +26,5 @@ jobs:
           result=$(curl -fsS --max-time 305 -X POST -H "Authorization: Bearer $token" "$ENDPOINT")
           jq -se 'length == 1 and .[0].status == "ok"' <<< "$result"
           if jq -e '.late == true' <<< "$result"; then
-            echo "::notice::Recovery succeeded after a gap or queue delay of at least 45 minutes."
+            echo "::notice::Recovery succeeded with a gap of at least 24h 45m or a queue delay of at least 45m."
           fi

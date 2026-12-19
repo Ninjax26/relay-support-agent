@@ -10,7 +10,7 @@ from supportops.api import ROUTES, RelayAPI, Request, Headers
 from supportops.auth import Accounts
 from supportops.google_login import GoogleLogin
 from supportops.jobs import JobRunner
-from supportops.recovery import recover, recovery_event, probe_recovery, recovery_status
+from supportops.recovery import DAILY_INTERVAL, recover, recovery_event, probe_recovery, recovery_status
 from supportops.store import Store
 from supportops.deliveries import DeliveryRunner
 from supportops.ticket_sandbox import HostedSandboxConnector
@@ -76,7 +76,7 @@ def create_app(runtime_factory=hosted_runtime):
             return probe_recovery()
         if event != "schedule":
             return {"error": "Unauthorized"}, 401
-        late = recover(runtime_factory())
+        late = recover(runtime_factory(), expected_interval=DAILY_INTERVAL)
         return {"status": "ok", "late": bool(late)}
 
     @app.get("/api/recovery/health")

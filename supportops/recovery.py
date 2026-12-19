@@ -36,6 +36,7 @@ def recovery_event(authorization, origin):
 
 
 MAX_LAG = 45 * 60
+DAILY_INTERVAL = 24 * 60 * 60
 WINDOW = 48 * 60 * 60
 
 
@@ -65,6 +66,8 @@ def recovery_status(store):
     age = max(0, now - last) if last is not None else None
     healthy = outcome is None or not outcome[0]
     return {"mode": "best_effort", "healthy": healthy, "last_success": last, "heartbeat_age_seconds": age,
+            "daily_gap_overdue": age is not None and age >= DAILY_INTERVAL + MAX_LAG,
+            "backlog_delayed": max(queued, delivery) >= MAX_LAG,
             "oldest_queued_seconds": queued, "delivery_lag_seconds": delivery,
             "max_completed_gap_seconds_48h": gap}
 
@@ -74,9 +77,9 @@ def _record_outcome(db, failed):
                   ON CONFLICT (singleton) DO UPDATE SET failed=excluded.failed""", (int(failed),))
 
 
-def recover(runtime):
+def recover(runtime, *, expected_interval=0):
     try:
-        return _run_pass(runtime)
+        return _run_pass(runtime, expected_interval)
     except Exception:
         # Keep the original failure even if storage itself is unavailable.
         from contextlib import suppress
@@ -85,7 +88,7 @@ def recover(runtime):
         raise
 
 
-def _run_pass(runtime):
+def _run_pass(runtime, expected_interval):
     # Reserve most of the function budget for the last job claimed.
     store = runtime.jobs.store
     started = time.monotonic()
@@ -108,7 +111,7 @@ def _run_pass(runtime):
                       VALUES (?,?,?,?) ON CONFLICT (completed_at) DO NOTHING""", (now, gap, queued, delivery))
         _record_outcome(db, False)
         db.execute("DELETE FROM recovery_passes WHERE completed_at<?", (now - 2 * WINDOW,))
-    return max(gap or 0, queued, delivery) >= MAX_LAG
+    return (gap or 0) >= expected_interval + MAX_LAG or max(queued, delivery) >= MAX_LAG
 
 
 def probe_recovery():

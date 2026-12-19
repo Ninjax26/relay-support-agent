@@ -81,7 +81,7 @@ The workflow uses a short-lived OIDC token with the production endpoint as its a
 
 On a persistent host, install `requirements.txt` and run `python scripts/recovery_worker.py` under a process supervisor. Supply the same `DATABASE_URL`, `RELAY_PUBLIC_ORIGIN`, provider and delivery settings as the hosted application through the host's secret manager. The worker processes real queued work in the configured database. Start with a separate staging database and synthetic cases. Deploying the web application alone does not start this process.
 
-The worker runs immediately and waits 60 seconds between passes. An external timer can instead invoke it with `--once`. Exit code 1 indicates a completed pass with a delay of at least 45 minutes. Exit code 2 indicates an execution error. GitHub Actions records delays as notices.
+The worker runs immediately and waits 60 seconds between passes. An external timer can instead invoke it with `--once`. Exit code 1 indicates a completed pass with a delay of at least 45 minutes. Exit code 2 indicates an execution error. GitHub Actions posts a notice when completed passes are at least 24 hours and 45 minutes apart, or queued work or delivery has waited at least 45 minutes. The operator check exposes these conditions as `daily_gap_overdue` and `backlog_delayed` without failing health checks.
 
 The public `GET /api/recovery/health` endpoint reports best-effort mode and returns 503 if the last pass failed or the check itself fails. Before the first pass the endpoint is healthy. Use `python scripts/recovery_worker.py --check` to inspect the last success, queue ages and largest completed gap over 48 hours. These timings are diagnostic only.
 

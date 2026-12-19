@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from supportops.deliveries import DeliveryRunner
 from supportops.jobs import JobRunner
-from supportops.recovery import ISSUER, MAX_LAG, WORKFLOW, recover, recovery_status
+from supportops.recovery import DAILY_INTERVAL, ISSUER, MAX_LAG, WORKFLOW, recover, recovery_status
 from supportops.store import Store
 from supportops.ticket_sandbox import HostedSandboxConnector
 
@@ -60,6 +60,22 @@ class RecoveryContract:
         sent = self.store.get(run)["ticket_delivery"]
         self.assertEqual((sent["state"], sent["attempts"]), ("delivered", 2))
 
+    def test_daily_notice_grace_period_and_worker_interval(self):
+        server = runtime(self.store)
+        self.assertFalse(recover(server, expected_interval=DAILY_INTERVAL))
+        for interval, expected in [(DAILY_INTERVAL, False), (DAILY_INTERVAL + MAX_LAG - 1, False),
+                                   (DAILY_INTERVAL + MAX_LAG, True)]:
+            last = recovery_status(self.store)["last_success"]
+            with patch("supportops.recovery.time.time", return_value=last + interval):
+                status = recovery_status(self.store)
+                self.assertTrue(status["healthy"])
+                self.assertEqual(status["daily_gap_overdue"], expected)
+                self.assertFalse(status["backlog_delayed"])
+                self.assertEqual(recover(server, expected_interval=DAILY_INTERVAL), expected)
+        last = recovery_status(self.store)["last_success"]
+        with patch("supportops.recovery.time.time", return_value=last + MAX_LAG):
+            self.assertTrue(recover(server))
+
     def test_heartbeat_ages_and_recovery_after_delay(self):
         server = runtime(self.store)
         self.assertTrue(recovery_status(self.store)["healthy"])
@@ -74,7 +90,8 @@ class RecoveryContract:
             self.assertEqual(late["mode"], "best_effort")
             self.assertGreaterEqual(late["oldest_queued_seconds"], MAX_LAG)
             self.assertGreaterEqual(late["delivery_lag_seconds"], MAX_LAG)
-            self.assertTrue(recover(server))
+            self.assertTrue(late["backlog_delayed"])
+            self.assertTrue(recover(server, expected_interval=DAILY_INTERVAL))
             fresh = recovery_status(self.store)
             self.assertTrue(fresh["healthy"])
             self.assertEqual(fresh["max_completed_gap_seconds_48h"], MAX_LAG + 5)
@@ -240,3 +257,4 @@ class WakeTests(unittest.TestCase):
             worker.assert_not_called()
             self.assertEqual(post(), 200)
             worker.assert_called_once()
+            self.assertEqual(worker.call_args.kwargs["expected_interval"], DAILY_INTERVAL)
