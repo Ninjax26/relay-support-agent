@@ -21,7 +21,7 @@ const check = (name, fn) => results.push([name, fn]);
   async function accessible() {
     const problems = await p.evaluate(async () => {
       const audit = await window.axe.run(document, {runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa']}});
-      return audit.violations.map(v => [v.id, v.nodes.slice(0, 5).map(n => n.target.join(' '))]);
+      return audit.violations.map(v => [v.id, v.nodes.slice(0, 5).map(n => ({target: n.target, reason: n.failureSummary}))]);
     });
     if (problems.length) throw new Error(JSON.stringify(problems));
   }
@@ -46,6 +46,46 @@ const check = (name, fn) => results.push([name, fn]);
   };
 
   const outage = await make('outage'), locked = await make('login'), billing = await make('billing');
+
+  check('Notification contrast during entry and dismissal in both themes', async () => {
+    const failures = await p.evaluate(async () => {
+      const {toast} = await import('/js/ui.js');
+      const root = document.documentElement;
+      const original = root.getAttribute('data-theme');
+      const failures = [];
+      try {
+        for (const theme of ['dark', 'light']) {
+          root.dataset.theme = theme;
+          toast('Review saved', 'success', 60000);
+          const item = document.querySelector('#toasts .toast:last-child');
+          try {
+            for (const phase of ['enter', 'leave']) {
+              if (phase === 'leave') item.classList.add('leaving');
+              // Freeze real CSS animations so axe samples the same frame on every engine.
+              const animations = item.getAnimations();
+              for (const animation of animations) {
+                animation.pause();
+                animation.currentTime = animation.effect.getTiming().duration / 2;
+              }
+              const opacity = getComputedStyle(item).opacity;
+              if (opacity !== '1') failures.push([theme, phase, {opacity}]);
+              const audit = await window.axe.run(document.getElementById('toasts'), {runOnly: ['color-contrast']});
+              for (const violation of audit.violations) {
+                failures.push([theme, phase, violation.nodes.map(n => n.failureSummary)]);
+              }
+              for (const animation of animations) animation.finish();
+              void item.offsetWidth;
+            }
+          } finally { item.remove(); }
+        }
+      } finally {
+        if (original === null) root.removeAttribute('data-theme');
+        else root.setAttribute('data-theme', original);
+      }
+      return failures;
+    });
+    assert.equal(failures.length, 0, JSON.stringify(failures));
+  });
 
   check('R01 confirmation cannot be redirected to another case', async () => {
     await open(locked);

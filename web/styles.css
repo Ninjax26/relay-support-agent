@@ -242,8 +242,9 @@ dialog::backdrop{background:#0008;backdrop-filter:blur(2px)}
 .toast{display:flex;align-items:center;gap:12px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-inline-start:3px solid var(--info);border-radius:6px;box-shadow:var(--shadow);padding:10px 12px;font-size:14px;animation:toast-in .2s ease-out}
 .toast span{flex:1}.toast-success{border-inline-start-color:var(--ok)}.toast-error{border-inline-start-color:var(--danger)}.toast-warn{border-inline-start-color:var(--warn)}
 .toast-close{border:0;background:none;color:var(--muted);font-size:12px;padding:4px}
-.toast.leaving{opacity:0;transform:translateY(6px);transition:all .3s}
-@keyframes toast-in{from{opacity:0;transform:translateY(8px)}}
+/* Keep notification text opaque throughout both transitions. */
+.toast.leaving{transform:translateY(6px);transition:transform .3s}
+@keyframes toast-in{from{transform:translateY(8px)}}
 /* Skeletons */
 .skeleton-line,.skeleton-block{display:block;height:10px;width:var(--w,90%);border-radius:4px;margin:10px 0;background:linear-gradient(90deg,var(--raised) 25%,var(--line) 50%,var(--raised) 75%);background-size:200% 100%;animation:shimmer 1.3s linear infinite}
 .skeleton-block{height:14px;width:60%;margin-block-start:16px}
