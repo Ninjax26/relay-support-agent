@@ -24,6 +24,11 @@ export async function initialize() {
     if (query.get('guest') === '1') startGuest();
     return;
   }
+  if (session.user?.guest) {
+    $('mode').value = 'demo';
+    $('mode').options[1].disabled = true;
+    $('mode').options[1].textContent = 'Live AI · sign in to use';
+  }
   $('app').hidden = false;
   if (session.user) {
     state.lastRunKey = 'relay-last-run:' + session.user.id;
@@ -71,11 +76,8 @@ export async function initialize() {
     }
     $('account').append(group);
   }
-  $('mode').options[1].disabled = !config.live_available;
-  if (session.user?.guest) {
-    $('mode').options[1].disabled = true;
-    $('mode').options[1].textContent = 'Live AI · sign in to use';
-  } else if (session.user) $('mode').options[1].textContent = config.live_available ? 'Live AI · ' + (config.provider === 'gemini' ? 'Gemini' : 'OpenAI') : 'Live AI · unavailable';
+  $('mode').options[1].disabled = Boolean(session.user?.guest) || !config.live_available;
+  if (session.user && !session.user.guest) $('mode').options[1].textContent = config.live_available ? 'Live AI · ' + (config.provider === 'gemini' ? 'Gemini' : 'OpenAI') : 'Live AI · unavailable';
   if (config.ticket_connector === 'sandbox') {
     state.defaultApprovalHelp = 'Approval sends the suggested reply, rationale, and cited evidence to the help-desk sandbox.';
   }

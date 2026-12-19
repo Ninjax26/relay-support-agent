@@ -52,11 +52,12 @@ The local harness sent synthetic cases to Gemini 3.1 Flash-Lite and used BM25 re
 | --- | ---: |
 | Correct route | 29/41 (70.7%) |
 | Required evidence cited, citations valid and verification passed | 32/41 (78.0%) |
+| Replies rated grounded by Gemini 3.1 Flash-Lite against cited records | 32/41 (78.0%) |
 | All automatic checks passed | 20/41 (48.8%) |
 | Median / p95 elapsed time including pacing | 26.47 s / 35.69 s |
 | Estimated standard text cost per completed case | $0.00386 |
 
-Citation coverage alone cannot establish factual groundedness. Cost uses 486,984 input and 24,343 output tokens at [standard text rates](https://ai.google.dev/gemini-api/docs/pricing). Actual billing depends on the account tier. The current structured-claims build passed a separate live development case. Its full test split remains unmeasured.
+The same model graded the replies in separate calls. This score still needs independent human validation. Cost uses 486,984 input and 24,343 output tokens at [standard text rates](https://ai.google.dev/gemini-api/docs/pricing). Actual billing depends on the account tier. The current structured-claims build passed a separate live development case. Its full test split remains unmeasured.
 
 ## Try it
 
