@@ -31,7 +31,7 @@ flowchart LR
 
 ## Results
 
-Honest numbers, including the weak ones. Scripted runs test the pipeline, not model quality.
+**Live routing accuracy rose from 71% to 85% on 41 Relay cases, and was 92% on 24 separate Bitext requests.** The 41 cases informed the fixes, so that gain is a regression result, not a held-out score. Reply quality is weaker than routing: an AI review of 18 Bitext replies found 10 supported by their evidence and 9 useful.
 
 | What | Result | Notes |
 | --- | --- | --- |
@@ -42,6 +42,9 @@ Honest numbers, including the weak ones. Scripted runs test the pipeline, not mo
 | Injection scanner, **public** [deepset/prompt-injections](https://huggingface.co/datasets/deepset/prompt-injections) test split | **5/60 caught (8%)** · 0/56 false alarms | Independent labels. Regex detection does not generalise; reply verification and human approval are the real boundary |
 | Groundedness, rules judge on 24 labelled replies | 2/15 unsupported replies caught · 0 false alarms | Paraphrased and causal claims slip past rules; `scripts/judge_groundedness.py --judge gemini` scores a model judge on the same set |
 | Live Gemini 3.1 Flash-Lite, 41 synthetic cases | 41 completed · 29 correct routes · 20 passed all checks | Baseline before structured claims and the retrieval update. See details below. |
+| Live Gemini 3.1 Flash-Lite, same 41 cases after the update | 37 completed · **35 correct routes (85.4%)** · **27 passed all checks (65.9%)** | Unfinished cases count as failures. Three ended because the configured fallback model was unavailable, one used up its tool budget. |
+| Live Gemini 3.1 Flash-Lite, [Bitext](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset) external test | 22/24 correct routes (91.7%) · 21/24 passed all automatic checks (87.5%) | Separate sample held out from tuning. Five intents mapped to three Relay queues. Both routing errors involved refunds. |
+| AI review of the first 18 Bitext replies | 10/18 supported · 9/18 useful · 7/18 both | Codex checked factual claims against cited evidence and looked for actionable next steps. Some replies promised a review before approval. Human validation remains open. |
 | Tests | Python unit tests · 22 browser checks in Chromium, Firefox and WebKit | Run in CI on every push, with PostgreSQL 18 |
 
 ### Live Gemini baseline
@@ -57,7 +60,19 @@ The local harness sent synthetic cases to Gemini 3.1 Flash-Lite and used BM25 re
 | Median / p95 elapsed time including pacing | 26.47 s / 35.69 s |
 | Estimated standard text cost per completed case | $0.00386 |
 
-The same model graded the replies in separate calls. This score still needs independent human validation. Cost uses 486,984 input and 24,343 output tokens at [standard text rates](https://ai.google.dev/gemini-api/docs/pricing). Actual billing depends on the account tier. The current structured-claims build passed a separate live development case. Its full test split remains unmeasured.
+The same model graded the replies in separate calls. This score still needs independent human validation. Cost uses 486,984 input and 24,343 output tokens at [standard text rates](https://ai.google.dev/gemini-api/docs/pricing). Actual billing depends on the account tier. The [evaluation guide](docs/EVALUATION.md) describes the follow-up checks and their limitations.
+
+### After the update
+
+| Measure | Baseline | After the update |
+| --- | ---: | ---: |
+| Correct route | 29/41 (70.7%) | 35/41 (85.4%) |
+| Required evidence cited, citations valid and verification passed | 32/41 (78.0%) | 36/41 (87.8%) |
+| All automatic checks passed | 20/41 (48.8%) | 27/41 (65.9%) |
+| Median / p95 elapsed time including pacing | 26.47 s / 35.69 s | 26.37 s / 47.56 s |
+| Estimated standard text cost per completed case | $0.00386 | $0.00640 |
+
+Measured on commit `02ec61c`. The failures led to later fixes: playbooks can be fetched by ID, an unavailable fallback model no longer ends a case, and drafts that do not address the customer or ask nothing about an unclear issue are rejected. Those fixes have not been measured with a live model yet.
 
 ## Try it
 

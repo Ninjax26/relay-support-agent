@@ -52,7 +52,7 @@ Open **http://127.0.0.1:8000**, pick a scenario, and select **Investigate issue*
 
 ## Hosted workspaces
 
-Visitors can open a **guest workspace** without signing up (the **Try it now as a guest** button, or a link to `/?guest=1`). Guests get an isolated case history for 24 hours and the scripted demo agent only; live AI and pilot integrations need an account. Guest creation is rate-limited to 30 workspaces per 10 minutes, and usernames starting with `guest-` or `google-` are reserved.
+Visitors can open a **guest workspace** without signing up (the **Try it now as a guest** button, or a link to `/?guest=1`). Guests get an isolated case history for 24 hours and the scripted demo agent only; live AI and pilot integrations need an account. When a guest session ends or expires, the workspace and its cases, policies and sandbox tickets are permanently deleted, either when later guests arrive or by the daily recovery pass. Counters for the shared daily limits hold no case content and expire after 24 hours. Guest creation is rate-limited to 30 workspaces per 10 minutes, and usernames starting with `guest-` or `google-` are reserved.
 
 The hosted app uses Vercel for the Python API and a dedicated PostgreSQL database for user accounts, sessions and investigation history. Users sign in with Google or create a Relay username and password, then run investigations, inspect evidence and approve or reject their own proposals. The sign-in account is separate from the fictional customer account selected for investigation.
 

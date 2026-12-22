@@ -8,7 +8,7 @@ from supportops.tools import Tools, ToolError
 
 PLAN = {"objective": "Investigate", "steps": ["Retrieve evidence", "Verify proposal"], "missing_information": []}
 BILLING = {"summary": "Billing review required", "citations": ["ACCOUNT", "KB-101"], "action": "billing_review", "reason": "Duplicate invoice", "claims": []}
-UNKNOWN = {"summary": "Human review required", "citations": ["KB-106"], "action": "support_review", "reason": "Unknown", "claims": []}
+UNKNOWN = {"summary": "Please share the error message you see.", "citations": ["KB-106"], "action": "support_review", "reason": "Unknown", "claims": []}
 
 
 class FakePlanner:

@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 from .retrieval import Retriever, configured_mode, tokens
-from .verification import check_proposal, CHECKS, LIMITATION
+from .verification import check_proposal, check_reply, CHECKS, LIMITATION
 from . import claims as structured_claims
 from .safety import scan, scan_policies
 from .connectors.stripe_sandbox import configured_invoices, invoice_evidence, StripeEvidenceError
@@ -108,6 +108,7 @@ class Tools:
                 if action != expected:
                     issues.append(f"Propose {expected} for the observed Stripe Sandbox payment pattern.")
         findings = check_proposal(proposal, {ref: self.evidence[ref] for ref in refs if ref in self.evidence})
+        findings.extend(check_reply(proposal))
         issues.extend(finding["message"] for finding in findings)
         summary = proposal["summary"]
         if action == "support_review" and "export" in summary.lower():
@@ -219,7 +220,7 @@ SCHEMAS["verify_case"] = dict(SCHEMAS["complete_case"])
 OPTIONAL = {"complete_case": {"claims"}, "verify_case": {"claims"}}
 DESCRIPTIONS = {
     "update_plan": "Record a short operational checklist and missing customer information. Call first; revise when observations change the investigation. Not private reasoning.",
-    "search_knowledge": "Search the support knowledge base for policies and playbooks.",
+    "search_knowledge": "Search the support knowledge base for policies and playbooks by topic, or by ID such as KB-104.",
     "lookup_account": "Read the current run's scoped account or selected Stripe Sandbox invoice and payment evidence.",
     "check_service": "Read current demo service status. service must be api or exports.",
     "complete_case": "Finish using the exact proposal that passed verify_case after the latest evidence or plan change. Does not execute the action. action must be billing_review, engineering_escalation, identity_review, or support_review.",

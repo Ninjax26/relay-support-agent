@@ -14,10 +14,37 @@ from .claims import check_claims, undeclared
 CHECKS = ["structured claims against cited records", "cited structured identifiers", "invoice amounts, currencies and settled counts",
           "account plan and lock state", "export eligibility", "service state and incident region",
           "unexecuted action and refund policy", "unsupported recovery estimates",
-          "credential requests", "uncited links and contact details", "prompt disclosure"]
+          "credential requests", "uncited links and contact details", "prompt disclosure",
+          "customer-facing wording and a question when the issue is unclear"]
 LIMITATION = ("Rule-based consistency checks cover recognized English claims in the reply and review reason. "
               "Unrecognized paraphrases, causality, policy interpretation and general semantic groundedness "
               "are not verified. A passing result still requires human review.")
+
+
+# Style rules for agent drafts only. Reviewers may word their own edits as they like.
+NARRATION = re.compile(r"\s*(?:request|direct|ask|advis|inform|instruct|suggest|tell|respond|reply|guid)(?:ing|ed)\b", re.I)
+THIRD_PERSON = re.compile(r"\bthe (?:customer|user)\b(?! (?:menu|settings|guide|list|portal|profile|interface|account page))", re.I)
+QUESTION = re.compile(r"\?|\b(?:please|kindly|could you|can you|would you)\b", re.I)
+
+
+def check_reply(proposal):
+    """Is this draft something a customer could be sent? Returns findings like check_proposal."""
+    summary = unicodedata.normalize("NFKC", proposal["summary"]).replace("\u2019", "'")
+    findings = []
+
+    def fail(code, claim, message):
+        findings.append({"code": code, "field": "summary", "claim": claim, "evidence": [], "message": "summary: " + message})
+
+    narration = NARRATION.match(summary) or THIRD_PERSON.search(summary)
+    if narration:
+        fail("not_customer_facing", narration[0].strip(), "Write the message the customer will read. Address them as \"you\" instead of describing what you are doing.")
+    asked = re.search(r"\b(?:i|we)(?:'ve| have) (?:already )?(?:requested|asked for)\b", summary, re.I)
+    if asked:
+        fail("action_policy", asked[0], "Nothing has been sent yet. Ask the customer for the details directly in this message.")
+    playbooks = {ref for ref in proposal["citations"] if ref.startswith("KB-")}
+    if proposal["action"] == "support_review" and playbooks == {"KB-106"} and not QUESTION.search(summary):
+        fail("missing_question", summary[:120], "The issue is unclear, so ask the customer for the details you need, e.g. \"Could you share the steps, the time and any error message?\"")
+    return findings
 
 
 CODES = r"USD|EUR|GBP|INR|CAD|AUD|JPY|CHF|CNY"
@@ -117,14 +144,17 @@ def check_proposal(proposal, evidence, declared=True):
                 fail("causality", field, causal[0], [], "Report the incident separately. Records do not establish causation.")
             completed = [
                 r"\b(?:i|we)(?:'ve| have| am| are)? (?:already )?(?:escalated|escalating|forwarded|forwarding|notified|contacted|sent|referred|filed)\b",
-                r"\b(?:case|request|issue|incident|ticket|report) (?:was|has been|is being) (?:escalated|forwarded|filed|sent|referred)\b",
+                r"\b(?:case|request|issue|incident|ticket|report) (?:was|has been|is being) (?:escalated|forwarded|filed|sent|referred|routed|raised|passed)\b",
+                r"\b(?:i|we)(?:'ve|'m|'re| have| am| are)? (?:already |now )?(?:referring|raised|raising|routed|routing|passed|passing|handed|handing|transferred|transferring|reported|reporting) (?:this|it|your|the (?:case|issue|matter|request|report|problem))\b",
+                r"\b(?:i|we)(?:'m|'re) (?:already |now )?(?:escalating|forwarding)\b",
+                r"\b(?:case|request|issue|ticket|report) is (?:now |currently |already )?with (?:our|the) [^.!?]{0,30}\b(?:team|specialists?|engineers?|department)\b",
                 r"\b(?:i|we) (?:have |already )?(?:issued|processed|completed|approved) (?:a |the |your )?refund\b",
                 r"\b(?:i|we) (?:have |already )?(?:unlocked|cancelled|canceled|rerun|restarted)\b",
                 r"\b(?:(?:your|the|a) )?refund (?:has been |was |is (?:now )?)(?:issued|processed|completed|approved)\b",
                 r"\b(?:your |the )?(?:account|subscription|(?:export )?job) (?:has been |was |is (?:now )?)(?:unlocked|cancelled|canceled|rerun|restarted)\b",
                 r"\b(?:you (?:will|shall) (?:receive|get)|(?:a |your |the )?refund (?:is |has been )?(?:guaranteed|approved)|we (?:will|shall) (?:issue|process)) (?:a |the |your )?refund\b",
                 r"\b(?:a |your |the )?refund (?:is |has been )?(?:guaranteed|approved)\b",
-                r"\b(?:i|we) (?:have |already )?(?:initiated|started|opened|created|submitted) (?:a |an |the )?(?:(?:billing|support|identity|engineering|manual) )?(?:review|ticket|escalation)\b",
+                r"\b(?:i|we) (?:have |already )?(?:initiated|started|opened|created|submitted) (?:a |an |the |this |your )?(?:(?:billing|support|identity|engineering|manual) )?(?:review|ticket|escalation)\b",
                 r"\b(?:(?:a|the) )?(?:(?:billing|support|identity|engineering|manual) )?(?:review|ticket|escalation) (?:has been|was|is now) (?:initiated|started|opened|created|submitted)\b",
                 r"\b(?:will|shall) (?:review (?:the|this|your) [^.!?]{1,60} and )?(?:contact you|reach out to you|follow up with you)\b",
             ]

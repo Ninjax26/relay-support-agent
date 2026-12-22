@@ -39,14 +39,14 @@ The original `python3 evals.py` command retains the ten-case deterministic regre
 Use a server-side key or the hidden prompt. This example keeps retrieval local, bounds each Gemini request to 20 seconds and spaces model requests across cases. Run the single case first. Review the trace before spending quota on the full split.
 
 ```sh
-export GEMINI_MODEL=gemini-3.1-flash-lite GEMINI_FALLBACK_MODEL=gemini-2.5-flash-lite
+export GEMINI_MODEL=gemini-3.1-flash-lite GEMINI_FALLBACK_MODEL=
 export GEMINI_TIMEOUT_SECONDS=20 RELAY_RETRIEVAL_MODE=bm25
 python3 evals.py --suite quality --live --provider gemini --prompt-key --split test --limit 1 --output reports/canary.json
 python3 evals.py --suite quality --live --provider gemini --prompt-key --split test --request-spacing 4.3 --output reports/live41.json
 python3 scripts/live_metrics.py reports/live41.json
 ```
 
-The active investigation budget is 180 seconds including pacing and saved active time. Gemini checks the remaining budget before each generation and retry and discards late results. Network timeouts bound socket operations. A blocking system call can still return after its allotted time. On a timeout, transient server error or missing model the optional fallback takes over the pending generation. It receives the same case history. A quota or authentication error stops the attempt. No scripted answer replaces a failed live case.
+The active investigation budget is 180 seconds including pacing and saved active time. Gemini checks the remaining budget before each generation and retry and discards late results. Network timeouts bound socket operations. A blocking system call can still return after its allotted time. On a timeout, transient server error or missing model the optional fallback takes over the pending generation. It receives the same case history. If the fallback model is unavailable to your project, the case returns to the primary model. Leave `GEMINI_FALLBACK_MODEL` empty unless you have confirmed your key can use that model. A quota or authentication error stops the attempt. No scripted answer replaces a failed live case.
 
 Each trace step has `model_ms` and tool `duration_ms`. The `model_attempts` records include the selected model, duration, pacing time and reported usage. Durations include retries and pacing. A fallback can add another generation attempt to a single step. The CLI stops on quota errors. After quota resets, repeat the same command with `--resume-from reports/live41.json` and a new output filename. Completed answers stay frozen, including incorrect routes.
 

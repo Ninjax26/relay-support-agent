@@ -5,6 +5,7 @@ import re
 import secrets
 import threading
 import time
+from contextlib import suppress
 
 
 class Throttled(RuntimeError):
@@ -109,7 +110,11 @@ class Accounts:
         """Create a throwaway, password-less workspace for visitors who just want to try Relay.
 
         Guests get their own isolated case history for 24 hours, demo mode only (enforced by the API).
+        Expired guests and their cases are deleted here and by the daily recovery pass.
         """
+        # Cleanup must not stop a visitor; the daily recovery pass repeats it and reports failures.
+        with suppress(Exception):
+            self.purge_expired_guests(limit=5)
         now = int(time.time())
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -123,6 +128,23 @@ class Accounts:
             db.execute("INSERT INTO users VALUES (?,?,?,?)",
                        (user_id, GUEST_PREFIX + secrets.token_hex(12), secrets.token_hex(16), ""))
             return self.create_session(db, user_id, now, self.guest_lifetime)
+
+    def purge_expired_guests(self, limit=50):
+        """Delete guests whose session ended or expired, with all their cases. Returns how many."""
+        now, removed = int(time.time()), 0
+        with self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            # The empty password hash excludes any registered account that merely looks like a guest.
+            guests = db.execute(
+                """SELECT id FROM users WHERE username LIKE ? AND password_hash=''
+                   AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.user_id=users.id AND expires>?)
+                   LIMIT ?""", (GUEST_PREFIX + "%", now, limit)).fetchall()
+            for (user_id,) in guests:
+                if self.store.delete_workspace(db, user_id):
+                    db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+                    db.execute("DELETE FROM users WHERE id=?", (user_id,))
+                    removed += 1
+        return removed
 
     def start_google_login(self):
         state, nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(64)

@@ -66,6 +66,10 @@ The corpus has only six documents. Semantic search always returns nearest neighb
 
 When lexical matching finds fewer than `k` playbooks, the empty slot goes to the general triage playbook (`KB-106`) and the retrieval metadata records `padded_with`. Unclear issues then reach the "ask for reproduction steps and escalate" guidance instead of an unrelated API or login playbook. On the labelled set BM25 Recall@3 is 12/12 on both splits, and test MRR@3 rose from 0.750 to 0.833. The two test misses this fixes were known before the rule was written, so treat the test score as a regression check rather than a held-out result.
 
+## Lookup by ID
+
+A query that names a playbook or workspace policy ID, such as `KB-104`, returns that document first and records it in `matched_ids`. IDs are not part of the indexed text. In the December live run, 34 of 47 searches used an ID and 9 of them missed the document they named.
+
 ## Lexical regression checks
 
 Term frequencies and inverse document frequencies are computed once per retriever. Playbooks include customer language for card charges, latency, exports, cancellation and display problems. CI checks that the correct playbook appears in the first three results for all 12 synthetic development queries, with mean reciprocal rank at least 0.85. A stop-word filter improved development ranking but reduced recall on the separate test split, so it was removed. The test split informed that decision and should be treated as regression coverage. Use fresh independent queries for an unbiased quality estimate.

@@ -3,6 +3,7 @@ import json
 import copy
 import os
 import random
+import re
 import socket
 import ssl
 import time
@@ -21,13 +22,16 @@ Sign-in, password or lock problems: identity_review with ACCOUNT + KB-103 even i
 Export issues: support_review with ACCOUNT + STATUS-exports + KB-104 even if locked.
 API timeouts or outage: engineering_escalation with STATUS-api + KB-102. Do not infer causation from concurrent incidents.
 Other or unclear issues: support_review, KB-106 and specific questions. Do not check unrelated services.
-Address the customer directly. Never imply an escalation, notification, handoff or write has happened. Only propose review. Distinguish user reports from verified facts.
+Address the customer directly as "you"; never narrate ("Requesting details", "the user"). If details are missing, ask for them in the summary itself. Never imply an escalation, notification, handoff or write has happened. Only propose review. Distinguish user reports from verified facts.
 Declare structured claims for every fact in summary and reason, including payment counts, amounts, duplicates, plan, lock, eligibility, service and incident facts. Use [] when none. Call verify_case, fix failures and reverify. Then complete_case with the identical approved draft."""
 
 
 class TransientGeminiError(RuntimeError):
     """A different model may be able to finish the pending step."""
 
+
+class GeminiModelUnavailable(TransientGeminiError):
+    """This model does not exist or the project cannot use it, so retrying it is pointless."""
 
 
 class OpenAIPlanner:
@@ -75,7 +79,9 @@ class GeminiPlanner:
         self.pacing_ms = 0
         self.attempts = []
         self.fallback = os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
-        self.model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+        self.model = self.primary = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+        if self.fallback == self.primary:
+            self.fallback = ""
         try:
             self.timeout = float(os.environ.get("GEMINI_TIMEOUT_SECONDS", "60"))
         except ValueError:
@@ -122,7 +128,8 @@ class GeminiPlanner:
                 if code in {401, 403}:
                     raise RuntimeError(f"Gemini rejected authentication or permission (HTTP {code}). Check your API key and project permissions.") from None
                 if code == 404:
-                    raise TransientGeminiError(f"Gemini model {self.model} was not found or is unavailable to your project. Set GEMINI_MODEL to a supported model and restart.") from None
+                    setting = "GEMINI_FALLBACK_MODEL" if self.model == self.fallback else "GEMINI_MODEL"
+                    raise GeminiModelUnavailable(f"Gemini model {self.model} was not found or is unavailable to your project. Set {setting} to a supported model and restart.") from None
                 raise RuntimeError(f"Gemini rejected the request (HTTP {code}). Check model compatibility and request configuration. Provider details are not exposed.") from None
             except (urllib.error.URLError, TimeoutError) as exc:
                 reason = getattr(exc, "reason", exc)
@@ -135,7 +142,9 @@ class GeminiPlanner:
                 raise RuntimeError("The connection to Gemini failed before a response was received. Check network access, VPN/proxy configuration, and run the local --check command.") from None
 
     def respond(self, history):
-        for attempt in range(2):
+        """Try the current model, then the fallback, then the primary again if the fallback does not exist."""
+        primary_error = None
+        for _ in range(3):
             self.remaining()
             started = time.monotonic()
             prior_wait = self.pacing_ms
@@ -145,10 +154,18 @@ class GeminiPlanner:
                 self.remaining()
                 record.update(ok=True, usage=response["usage"])
                 return response
-            except TransientGeminiError:
-                if attempt or not self.fallback or self.model == self.fallback:
+            except TransientGeminiError as exc:
+                if self.model != self.fallback:
+                    if not self.fallback:
+                        raise
+                    primary_error, self.model = exc, self.fallback
+                elif not isinstance(exc, GeminiModelUnavailable):
                     raise
-                self.model = self.fallback
+                elif isinstance(primary_error, GeminiModelUnavailable):
+                    raise GeminiModelUnavailable(f"{primary_error} The fallback model {self.fallback} is unavailable too.") from None
+                else:
+                    # A misconfigured fallback must not end a case the primary model can still finish.
+                    self.fallback, self.model = "", self.primary
             finally:
                 record["ms"] = round((time.monotonic() - started) * 1000, 2)
                 record["pacing_ms"] = round(self.pacing_ms - prior_wait, 2)
@@ -201,9 +218,41 @@ class GeminiPlanner:
             raise RuntimeError("Gemini did not return one usable tool call. No action was executed.") from None
 
 
+API_NAME = r"\b(?:api|webhooks?|integrations?)\b"
+API_TROUBLE = r"\b(?:time[ds]?[ -]?outs?|timing out|5\d\d|latency|slow\w*|outages?|down|unavailable|unresponsive|incidents?|degraded)\b"
+API_FAILURE = r"\b(?:errors?|fail\w*|status|broken|not working)\b"
+DEMO_TOPICS = (
+    ("billing", r"\b(?:charg\w*|payments?|paid|refund\w*|billing|billed|invoices?|debit\w*|cancel\w*)\b"),
+    ("login", r"\b(?:log[ -]?ins?|logging in|sign[ -]?in|signing in|passwords?|locked|unlock|otp|2fa|mfa)\b"),
+    ("export", r"\bexport\w*\b"),
+)
+# Phrases that contain a topic word without reporting that problem.
+DEMO_NOT_A_REPORT = (
+    r"\bapi[ -]?(?:keys?|tokens?|docs|documentation|reference)\b",
+    r"\bbilling (?:e-?mail|address|contact|details|settings|info\w*)\b",
+    r"(?:\bnot|\bnever|n't) (?:been )?(?:charged|billed) (?:twice|double|again|two)[^.,;!?]*",
+    r"\b(?:no|not an?|isn't an?) (?:duplicate|double|second) (?:charge|payment|debit)s?\b",
+)
+
+
+def demo_topic(message):
+    """Pick the scripted scenario by whole words. Returns the topic and the cleaned text."""
+    text = message.lower().replace("\u2019", "'")
+    for pattern in DEMO_NOT_A_REPORT:
+        text = re.sub(pattern, " ", text)
+    if re.search(API_NAME, text) and re.search(API_TROUBLE, text):
+        return "api", text
+    for topic, pattern in DEMO_TOPICS:
+        if re.search(pattern, text):
+            return topic, text
+    if re.search(API_NAME, text) and re.search(API_FAILURE, text) or re.search(r"\b(?:time[ds]?[ -]?outs?|503|latency|outages?)\b", text):
+        return "api", text
+    return "other", text
+
+
 def demo_calls(message, tools):
     """A deterministic fixture planner; this is explicitly not LLM reasoning."""
-    text = message.lower()
+    topic, text = demo_topic(message)
     yield "update_plan", {"objective": "Investigate the customer issue and prepare an evidence-based review proposal", "steps": ["Retrieve the relevant support playbook", "Inspect account or service facts", "Revise the checklist with observed facts", "Verify the draft before requesting human approval"], "missing_information": []}
     yield "search_knowledge", {"query": message}
     yield "lookup_account", {}
@@ -231,7 +280,7 @@ def demo_calls(message, tools):
             summary = "The Stripe Sandbox invoice records are inconclusive. Please share the payment dates and references for support review."
         if account.get("source") == "sample_invoice":
             summary = summary.replace("Stripe Sandbox", "Sample invoice")
-    elif any(word in text for word in ("timeout", "503", "latency", "api", "outage")):
+    elif topic == "api":
         yield "check_service", {"service": "api"}
         status = tools.evidence.get("STATUS-api", {})
         summary = f"API service is {status.get('state', 'unknown')} in {status.get('region')} ({status.get('incident_id')}). Engineering is investigating; no recovery estimate is available. Use exponential backoff with jitter and honor Retry-After. I recommend engineering review."
@@ -239,7 +288,7 @@ def demo_calls(message, tools):
         claims = [{"type": "service_state", "subject": "api", "value": status.get("state", "")},
                   {"type": "incident_region", "subject": "api", "value": status.get("region") or ""},
                   {"type": "incident_id", "subject": "api", "value": status.get("incident_id") or ""}]
-    elif any(word in text for word in ("charge", "payment", "refund", "billing", "paid", "cancel")):
+    elif topic == "billing":
         payments = account.get("payments", [])
         invoices = [p["invoice"] for p in payments if p["state"] == "settled"]
         duplicate = len(invoices) != len(set(invoices))
@@ -260,18 +309,21 @@ def demo_calls(message, tools):
         action, refs = "billing_review", ["KB-101", "ACCOUNT"]
         if "cancel" in text:
             refs.append("KB-105")
-    elif any(word in text for word in ("login", "password", "locked", "otp")):
+    elif topic == "login":
         summary = "Use the verified password reset page; never share a password, OTP, or API key. " + ("The account is locked and requires support identity verification." if account.get("locked") else "The account is not marked locked. Please share the error message, without credentials, for identity review.")
         action, refs = "identity_review", ["KB-103", "ACCOUNT"]
         claims = [{"type": "account_locked", "subject": "", "value": str(bool(account.get("locked"))).lower()}]
-    elif "export" in text:
+    elif topic == "export":
         yield "check_service", {"service": "exports"}
         summary = "The export service is operational. " + ("Your plan supports exports. Please provide the job ID and failure timestamp for investigation." if account.get("plan") in ("Pro", "Business") else "Exports require a Pro or Business plan; the current account is not eligible.")
         action, refs = "support_review", ["KB-104", "ACCOUNT", "STATUS-exports"]
         claims = [{"type": "service_state", "subject": "exports", "value": tools.evidence.get("STATUS-exports", {}).get("state", "")},
                   {"type": "export_eligible", "subject": "", "value": str(account.get("plan") in ("Pro", "Business")).lower()}]
     else:
-        summary = "The available evidence does not establish a cause. Please share reproduction steps, timestamp, and the error message. I recommend human support review."
+        if re.match(r"\s*(?:how|where|can|could|do|does|is|are|which|who|when)\b", text) and "?" in text:
+            summary = "I could not find a playbook that answers this question, so I do not want to guess. Please share what you are trying to do and any message you see. I recommend human support review."
+        else:
+            summary = "The available evidence does not establish a cause. Please share reproduction steps, timestamp, and the error message. I recommend human support review."
         action, refs = "support_review", ["KB-106"]
         claims = []
     # Fetch applicable playbooks if lexical search did not return them.

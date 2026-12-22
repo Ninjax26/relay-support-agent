@@ -9,6 +9,9 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .ticketing import validate_payload, MAX_TICKET_BYTES, HOSTED_SANDBOX, DeliveryError
 
+SANDBOX_TABLE = ("CREATE TABLE IF NOT EXISTS sandbox_tickets (id TEXT PRIMARY KEY, idempotency_key TEXT UNIQUE NOT NULL, "
+                 "fingerprint TEXT NOT NULL, payload TEXT NOT NULL)")
+
 
 class SandboxStore:
     def __init__(self, path=None, *, database=None):
@@ -16,7 +19,7 @@ class SandboxStore:
         self.database = database
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
-            db.execute("CREATE TABLE IF NOT EXISTS sandbox_tickets (id TEXT PRIMARY KEY, idempotency_key TEXT UNIQUE NOT NULL, fingerprint TEXT NOT NULL, payload TEXT NOT NULL)")
+            db.execute(SANDBOX_TABLE)
 
     @contextmanager
     def connect(self):

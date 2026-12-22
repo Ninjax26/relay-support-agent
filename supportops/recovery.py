@@ -101,6 +101,10 @@ def _run_pass(runtime, expected_interval):
         if time.monotonic() - started >= 35 or not runtime.jobs.run_one(concurrency_limit=runtime.jobs.workers):
             break
 
+    accounts = getattr(runtime, "accounts", None)
+    while accounts and time.monotonic() - started < 45 and accounts.purge_expired_guests():
+        pass
+
     # Only completed passes count. Concurrent wake-ups in one second share a tick.
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")

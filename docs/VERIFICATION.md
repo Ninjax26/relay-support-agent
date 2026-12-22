@@ -38,6 +38,8 @@ The English rules in the next section remain as a backstop for anything the clai
 | Recovery | Recognized restoration promises and recovery deadlines are rejected because the current structured sources expose no recovery estimate. |
 | Credentials | Replies that ask the customer to send a password, one-time code, MFA code, API key, CVV or card number are rejected. Negated guidance such as “never share your password” is allowed. |
 | Links and contacts | URLs and email addresses must appear in a cited record. A link supplied by the customer or by an uncited policy is rejected. |
+| Handoffs | Claims that a case was escalated, referred, raised, routed, passed on or is already with a team are rejected. Nothing is sent before approval. |
+| Reply wording | Agent drafts that narrate ("Requesting details") or talk about "the user" or "the customer" are rejected. If only `KB-106` is cited for a support review, the draft must ask the customer something. Reviewer edits are exempt from this row. |
 | Prompt disclosure | Replies that mention system, developer or hidden prompts/instructions are rejected. |
 
 For example, “USD 500 against INV-204” is rejected when the cited ledger contains USD 49 payments. “API service is operational” is rejected when STATUS-api says degraded. “INC-042” cannot be supported by an uncited status record even if the agent retrieved it.

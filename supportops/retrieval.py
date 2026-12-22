@@ -96,6 +96,12 @@ class Retriever:
                 results.append((doc["id"], round(score, 3)))
         return sorted(results, key=lambda row: (-row[1], row[0]))
 
+    def named(self, query):
+        """Documents the query asks for by ID, e.g. "KB-104", in the order they are mentioned."""
+        words = " " + " ".join(tokens(query)) + " "
+        found = ((words.find(" " + " ".join(tokens(doc["id"])) + " "), doc["id"]) for doc in self.docs)
+        return [identifier for position, identifier in sorted(found) if position >= 0]
+
     def semantic(self, query):
         if self.embedding_failure:
             raise EmbeddingError(self.embedding_failure)
@@ -131,7 +137,12 @@ class Retriever:
                 "dimensions": getattr(self.embedder, "dimensions", None) if dense else None,
                 "corpus_sha256": self.corpus_sha256, "rrf_k": RRF_K if effective == "hybrid" else None,
                 "duration_ms": round((time.monotonic() - started) * 1000, 3)}
-        ranked = list(ranked[:k])
+        # IDs are not part of the searchable text, so an explicit ID always goes first.
+        named = self.named(query)
+        scores = dict(ranked)
+        ranked = [(i, scores.get(i, 0.0)) for i in named] + [row for row in ranked if row[0] not in named]
+        ranked = ranked[:k]
+        meta["matched_ids"] = named
         meta["padded_with"] = None
         if self.fallback_id and len(ranked) < k and self.fallback_id not in {i for i, _ in ranked}:
             ranked.append((self.fallback_id, 0.0))

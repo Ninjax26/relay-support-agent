@@ -109,7 +109,7 @@ class VerificationTests(unittest.TestCase):
             ("The export service is operational. Your plan supports exports.", ("KB-104", "ACCOUNT", "STATUS-exports")),
             ("I could not confirm duplicate settled payments from the ledger. No recovery time is available.", ("KB-101", "ACCOUNT")),
             ("API 503 errors need engineering review.", ("KB-102", "STATUS-api")),
-            ("A refund has not been issued. The account has not been unlocked. The job was not rerun.", ("KB-106",)),
+            ("A refund has not been issued. The account has not been unlocked. The job was not rerun. Please share the error message.", ("KB-106",)),
         ]
         for text, refs in texts:
             with self.subTest(text=text):
