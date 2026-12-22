@@ -6,6 +6,7 @@
 
 Relay investigates customer-support issues the way a careful human would: it plans, pulls the relevant policy and account records, drafts a reply, **checks declared and recognized facts in that reply against the records it cites**, and then stops and waits for a person to approve. Nothing reaches a customer or help desk without that approval.
 
+![Guest demo showing a duplicate charge investigation, cited evidence and human approval](web/relay-demo.gif)
 
 ## How it works
 
@@ -44,6 +45,7 @@ flowchart LR
 | Live Gemini 3.1 Flash-Lite, 41 synthetic cases | 41 completed · 29 correct routes · 20 passed all checks | Baseline before structured claims and the retrieval update. See details below. |
 | Live Gemini 3.1 Flash-Lite, same 41 cases after the update | 37 completed · **35 correct routes (85.4%)** · **27 passed all checks (65.9%)** | Unfinished cases count as failures. Three ended because the configured fallback model was unavailable, one used up its tool budget. |
 | Live Gemini 3.1 Flash-Lite, [Bitext](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset) external test | 22/24 correct routes (91.7%) · 21/24 passed all automatic checks (87.5%) | Separate sample held out from tuning. Five intents mapped to three Relay queues. Both routing errors involved refunds. |
+| Live Gemini 3.1 Flash-Lite, targeted retry on `23f12d5` | 4/4 completed · 4/4 correct routes · 4/4 passed all checks | Only the four previously unfinished cases were retried. The 41-case score above stays unchanged. |
 | AI review of the first 18 Bitext replies | 10/18 supported · 9/18 useful · 7/18 both | Codex checked factual claims against cited evidence and looked for actionable next steps. Some replies promised a review before approval. Human validation remains open. |
 | Tests | Python unit tests · 22 browser checks in Chromium, Firefox and WebKit | Run in CI on every push, with PostgreSQL 18 |
 
@@ -72,7 +74,7 @@ The same model graded the replies in separate calls. This score still needs inde
 | Median / p95 elapsed time including pacing | 26.47 s / 35.69 s | 26.37 s / 47.56 s |
 | Estimated standard text cost per completed case | $0.00386 | $0.00640 |
 
-Measured on commit `02ec61c`. The failures led to later fixes: playbooks can be fetched by ID, an unavailable fallback model no longer ends a case, and drafts that do not address the customer or ask nothing about an unclear issue are rejected. Those fixes have not been measured with a live model yet.
+Measured on commit `02ec61c`. The failures led to later fixes: playbooks can be fetched by ID, an unavailable fallback model no longer ends a case, and drafts that do not address the customer or ask nothing about an unclear issue are rejected. The targeted live retry covered only the four interrupted cases. A full rerun would be needed to score the updated system across all 41 cases.
 
 ## Try it
 

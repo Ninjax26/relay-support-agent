@@ -8,6 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GOOGLE_BUTTON = "web/google-sign-in.png"
 GOOGLE_BUTTON_SHA256 = "e0ae40808909fab9092b6ecbe7aa2d8e039ed62308fae7bf512c664c060befa2"
+DEMO_GIF = "web/relay-demo.gif"
+DEMO_GIF_SHA256 = "a82df12ecebbfc18632dea1edaa7fdfb4bb7a3591b5fe0c65126437e922b7eb5"
 ROOT_FILES = {"README.md", ".gitignore", ".env.example", "server.py", "run_live.py", "evals.py", "app.py", "requirements.txt", "vercel.json", ".vercelignore", "ruff.toml"}
 DOCS = {"WORKFLOW.md", "EXTERNAL_SETUP.md", "SCALING.md", "EVALUATION.md", "VERIFICATION.md", "RETRIEVAL.md", "TICKETING.md", "RECOVERY.md", "GUIDE.md", "ARCHITECTURE.md"}
 PATTERNS = {
@@ -25,7 +27,7 @@ PATTERNS = {
 
 def allowed(path):
     p = Path(path)
-    if path in ROOT_FILES or path in {".github/workflows/ci.yml", ".github/workflows/recover.yml", GOOGLE_BUTTON}:
+    if path in ROOT_FILES or path in {".github/workflows/ci.yml", ".github/workflows/recover.yml", GOOGLE_BUTTON, DEMO_GIF}:
         return True
     if path in {"integrations/zendesk/manifest.json", "integrations/zendesk/assets/sidebar.html",
                 "integrations/zendesk/assets/sidebar.js", "integrations/zendesk/translations/en.json"}:
@@ -48,6 +50,8 @@ def allowed(path):
 def inspect(path, content):
     if path == GOOGLE_BUTTON:
         return [] if hashlib.sha256(content).hexdigest() == GOOGLE_BUTTON_SHA256 else ["unexpected Google sign-in artwork"]
+    if path == DEMO_GIF:
+        return [] if hashlib.sha256(content).hexdigest() == DEMO_GIF_SHA256 else ["unexpected demo recording"]
     problems = []
     if not allowed(path):
         problems.append("not on publication allowlist")

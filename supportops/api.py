@@ -36,6 +36,7 @@ ASSETS = {
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/demo.js": ("demo.js", "text/javascript; charset=utf-8"),
     "/google-sign-in.png": ("google-sign-in.png", "image/png"),
+    "/relay-demo.gif": ("relay-demo.gif", "image/gif"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
     **{f"/js/{path.name}": (f"js/{path.name}", "text/javascript; charset=utf-8")

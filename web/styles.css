@@ -287,6 +287,7 @@ dialog::backdrop{background:#0008;backdrop-filter:blur(2px)}
 /* Guest access */
 .guest-cta{margin:22px 0 4px}
 .guest-button{width:100%;display:flex;justify-content:center;gap:8px;font-size:15px;min-height:50px}
+.guest-cta a{color:var(--text,inherit);text-underline-offset:3px}
 .guest-cta .field-hint{margin:8px 0 0;text-align:center}
 .guest-banner{margin:18px 0 0;padding:10px 14px;border:1px solid var(--line);border-inline-start:3px solid var(--info);background:var(--surface);font-size:14px;border-radius:4px}
 

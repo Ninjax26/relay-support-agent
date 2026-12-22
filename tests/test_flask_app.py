@@ -39,6 +39,16 @@ class FlaskAppTests(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", page.headers["Content-Security-Policy"])
         self.assertEqual(self.client.get("/app.js", headers=self.headers).status_code, 200)
 
+    def test_public_demo_recording(self):
+        from scripts.check_publish import inspect
+        self.assertIn(b'href="/relay-demo.gif"', self.client.get("/", headers=self.headers).data)
+        response = self.client.get("/relay-demo.gif", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "image/gif")
+        self.assertEqual(inspect("web/relay-demo.gif", response.data), [])
+        self.assertTrue(inspect("web/relay-demo.gif", b"unreviewed"))
+        self.assertEqual(self.client.get("/reports/private.json", headers=self.headers).status_code, 401)
+
     def test_host_origin_and_auth_checks(self):
         self.assertEqual(self.client.get("/", headers={"Host": "evil.example"}).status_code, 400)
         self.assertEqual(self.client.get("/api/runs", headers=self.headers).status_code, 401)
