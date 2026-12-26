@@ -18,12 +18,12 @@ export function sourceKind(doc) {
 export function sourceTitle(doc) {
   return doc.source === 'sample_invoice' ? 'Sample invoice payments'
     : doc.source === 'stripe_sandbox' ? 'Stripe Sandbox invoice payments'
-    : doc.title || doc.name || doc.id;
+    : doc.title || doc.name || {'STATUS-api': 'API service', 'STATUS-exports': 'Exports service'}[doc.id] || doc.id;
 }
 
 function facts(doc) {
   const list = element('dl', undefined, 'drawer-facts');
-  const skip = new Set(['id', 'title', 'text', 'payments', 'name', 'source', 'score', 'rank']);
+  const skip = new Set(['id', 'title', 'text', 'payments', 'name', 'source', 'score', 'rank', 'retrieval']);
   for (const [key, value] of Object.entries(doc)) {
     if (skip.has(key) || value === null || typeof value === 'object') continue;
     list.append(element('dt', key.replaceAll('_', ' ')), element('dd', String(value)));
@@ -33,8 +33,8 @@ function facts(doc) {
 
 export function openEvidence(doc, run, trigger, highlight) {
   returnFocus = trigger || document.activeElement;
-  const [kind, badge, label] = sourceKind(doc);
-  $('drawer-kind').replaceChildren(element('span', badge, 'source-type source-' + kind), document.createTextNode(' ' + label));
+  const [, , label] = sourceKind(doc);
+  $('drawer-kind').textContent = label;
   $('drawer-title').textContent = sourceTitle(doc);
   const cited = run.answer?.citations?.includes(doc.id);
   $('drawer-cited').textContent = cited ? `Cited as ${doc.id} in the proposed reply.` : `Retrieved as ${doc.id}; not cited in the reply.`;
@@ -47,11 +47,12 @@ export function openEvidence(doc, run, trigger, highlight) {
   if (Array.isArray(doc.payments) && doc.payments.length) {
     const table = element('table', undefined, 'payments-table');
     const head = element('tr');
-    ['Reference', 'Invoice', 'Amount', 'State'].forEach(text => head.append(element('th', text)));
+    const referenced = doc.payments.some(payment => payment.payment_id);
+    [...(referenced ? ['Reference'] : []), 'Invoice', 'Amount', 'State'].forEach(text => head.append(element('th', text)));
     table.append(head);
     for (const payment of doc.payments) {
       const row = element('tr');
-      [payment.payment_id || '—', payment.invoice || '—', `${payment.currency || ''} ${payment.amount ?? ''}`.trim(), payment.state || '—']
+      [...(referenced ? [payment.payment_id || 'None'] : []), payment.invoice || 'None', `${payment.currency || ''} ${payment.amount ?? ''}`.trim(), payment.state || 'Unknown']
         .forEach(text => row.append(element('td', text)));
       if (highlight && payment.invoice === highlight) row.className = 'highlight';
       table.append(row);

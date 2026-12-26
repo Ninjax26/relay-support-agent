@@ -48,18 +48,30 @@ export function statusLabel(status) {
 export function pill(status, label) {
   return element('span', label || statusLabel(status), 'pill pill-' + status);
 }
+// Two views share the main column: writing a new case, or working on a saved one.
+export const viewing = view => $('workspace').dataset.view === view;
+export function setView(view) {
+  $('workspace').dataset.view = view;
+  document.querySelectorAll('#history button').forEach(button =>
+    button.setAttribute('aria-current', String(view === 'case' && button.dataset.run === state.current?.id)));
+}
+export function accountName(id) {
+  const option = [...$('account').options].find(item => item.value === id);
+  return option ? option.textContent.split(',')[0] : id;
+}
 export async function loadStats() {
   try {
     const stats = await api('/api/stats');
     const by = stats.by_status || {};
-    $('stat-total').textContent = stats.total;
-    $('stat-review').textContent = by.awaiting_approval || 0;
-    $('stat-approved').textContent = by.approved || 0;
-    $('stat-rejected').textContent = by.rejected || 0;
     const waiting = by.awaiting_approval || 0;
-    document.title = (waiting ? `(${waiting}) ` : '') + 'Relay — Support Operations Agent';
+    const [all, review, approved] = $('queue-status').options;
+    all.textContent = `All cases (${stats.total})`;
+    review.textContent = `Needs review (${waiting})`;
+    approved.textContent = `Approved (${by.approved || 0})`;
+    $('queue-toggle').textContent = waiting ? `Cases (${waiting} to review)` : 'Cases';
+    document.title = (waiting ? `(${waiting}) ` : '') + 'Relay';
   } catch {
-    // The summary strip is informational; the queue still works without it.
+    // The counts are informational; the queue still works without it.
   }
 }
 

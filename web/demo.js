@@ -47,7 +47,7 @@ function display(focusHeading = false) {
     const other = panels.find(item => item !== panel && !decisions[item.id]);
     next.hidden = !choice || !other;
     if (other) {
-      next.textContent = 'Review ' + other.querySelector('h2').textContent + ' →';
+      next.textContent = 'Review ' + other.querySelector('h2').textContent ;
       next.onclick = () => { location.hash = other.id; };
     }
   }

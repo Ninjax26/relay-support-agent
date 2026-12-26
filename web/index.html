@@ -1,23 +1,27 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Relay — Support Operations Agent</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><script src="/theme.js"></script><link rel="stylesheet" href="/styles.css"><script type="module" src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Relay, a support agent that shows its evidence</title>
+<meta name="description" content="Relay investigates support cases, checks its draft reply against account records and policies, and waits for a person to approve.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin><script src="/theme.js"></script><link rel="stylesheet" href="/styles.css"><script type="module" src="/app.js"></script></head>
 <body>
-<section id="auth" class="auth-screen" hidden aria-labelledby="auth-title">
-  <button id="auth-theme-toggle" class="icon-button theme-toggle auth-theme" type="button" data-theme-toggle><span class="theme-icon" aria-hidden="true"></span></button>
-  <div class="auth-pitch" aria-hidden="true">
-    <p class="eyebrow orange">AGENTIC SUPPORT OPERATIONS</p>
-    <p class="auth-headline">Evidence first.<br>Action with approval.</p>
-    <ol class="auth-points">
-      <li><strong>Investigates</strong><span>Plans, retrieves policies and inspects scoped account and service records.</span></li>
-      <li><strong>Verifies</strong><span>Checks every draft against cited evidence and flags injected instructions.</span></li>
-      <li><strong>Waits for you</strong><span>Nothing reaches a customer or help desk until a reviewer approves.</span></li>
-    </ol>
+<section id="auth" class="auth-screen" role="main" hidden aria-labelledby="auth-title">
+  <div class="auth-pitch">
+    <a class="brand" href="/" aria-label="Relay home"><span class="brand-mark" aria-hidden="true"></span>relay</a>
+    <p class="auth-headline">A support agent that shows its evidence</p>
+    <p class="auth-lead">Relay drafts the reply and checks each fact against the records. You decide what happens next.</p>
+    <figure class="proof">
+      <figcaption>Example case with fictional data</figcaption>
+      <blockquote>I was charged twice for the same invoice. Can you investigate and arrange a refund?</blockquote>
+      <p class="proof-reply">The ledger shows <mark class="fact">two settled</mark> <mark class="fact">USD 49</mark> payments against <mark class="fact">INV-204</mark>. A billing specialist should verify the duplicate charge.</p>
+      <table class="payments-table"><thead><tr><th scope="col">Invoice</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead><tbody>
+        <tr><td><mark class="fact">INV-204</mark></td><td><mark class="fact">USD 49</mark></td><td><mark class="fact">settled</mark></td></tr>
+        <tr><td><mark class="fact">INV-204</mark></td><td><mark class="fact">USD 49</mark></td><td><mark class="fact">settled</mark></td></tr></tbody></table>
+    </figure>
   </div>
   <div class="auth-panel">
-    <a class="brand" href="/" aria-label="Relay home"><span class="brand-mark">↗</span> relay<span class="brand-dot">.</span></a>
+    <button id="auth-theme-toggle" class="icon-button theme-toggle auth-theme" type="button" data-theme-toggle><span class="theme-icon" aria-hidden="true"></span></button>
     <h1 id="auth-title">Sign in to Relay</h1>
-    <p class="muted">Investigate support cases and save your work in a private workspace.</p>
-    <div class="guest-cta"><button id="guest-start" class="primary guest-button" type="button">Try it now as a guest <span aria-hidden="true">→</span></button><p class="field-hint">No sign-up. A private demo workspace for 24 hours.</p><p class="field-hint"><a href="/relay-demo.gif" target="_blank" rel="noopener">Watch the 19-second demo ↗</a></p></div>
+    <div class="guest-cta"><button id="guest-start" class="primary guest-button" type="button">Try it as a guest</button><p class="field-hint">No sign-up. Your private demo workspace closes after 24 hours. <a href="/relay-demo.gif" target="_blank" rel="noopener">Watch the 16-second demo</a></p></div>
     <p class="auth-divider">or sign in to keep your cases</p>
     <div id="google-auth" hidden>
       <button id="google-login" class="google-login" type="button" aria-label="Sign in with Google">
@@ -30,53 +34,56 @@
       <input id="username" name="username" autocomplete="username" required pattern="[A-Za-z0-9_\-]{3,32}" maxlength="32" autocapitalize="off" spellcheck="false" aria-describedby="username-hint">
       <p id="username-hint" class="field-hint" hidden>Use 3–32 letters, numbers, underscores, or hyphens.</p>
       <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required>
+      <input id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required aria-describedby="auth-hint">
       <p id="auth-hint" class="field-hint" hidden>Use at least 12 characters.</p>
-      <button class="primary" id="auth-submit" type="submit">Sign in</button>
+      <div class="auth-actions"><button class="secondary" id="auth-submit" type="submit">Sign in</button>
+      <button id="auth-toggle" class="link-button" type="button">Create an account</button></div>
     </form>
-    <button id="auth-toggle" class="secondary" type="button">Create an account</button>
-    <p><a href="/demo">Try the practice inbox ↗</a></p>
     <p id="auth-status" class="feedback" role="status"></p>
+    <p class="auth-foot"><a href="/demo">Practice routing three billing cases</a></p>
   </div>
 </section>
-<div id="app" hidden>
+<div id="app" class="app" hidden>
 <a class="skip" href="#workspace">Skip to workspace</a>
-<aside class="sidebar">
-  <a class="brand" href="/" aria-label="Relay home"><span class="brand-mark">↗</span> relay<span class="brand-dot">.</span></a>
-  <p class="eyebrow">SUPPORT OPERATIONS</p>
-  <nav aria-label="Workspace"><button class="nav selected" id="workspace-nav" aria-current="page">01 <span>Investigation desk</span><span>↗</span></button><button class="nav" id="workflow-nav">02 <span>How it works</span><span>↗</span></button></nav>
-  <div class="history-heading"><h2>Investigation queue</h2><button id="refresh" aria-label="Refresh investigation history">↻</button></div>
-  <div class="queue-filters">
-    <label for="queue-search">Search by issue or invoice</label>
-    <input id="queue-search" type="search" maxlength="120" placeholder="Search cases">
-    <label for="queue-status">Status</label>
-    <select id="queue-status"><option value="">All cases</option><option value="awaiting_approval">Needs review</option>
-      <option value="approved">Approved</option><option value="delivery_failed">Delivery failed</option></select>
+<aside class="sidebar" id="sidebar">
+  <div class="rail-head">
+    <a class="brand" href="/" aria-label="Relay home"><span class="brand-mark" aria-hidden="true"></span>relay</a>
+    <button id="queue-toggle" class="rail-button queue-toggle" type="button" aria-expanded="false" aria-controls="rail-body">Cases</button>
   </div>
-  <p id="queue-feedback" class="muted" role="status"></p>
-  <div id="history" class="history"><p class="muted">No investigations yet.</p></div><button id="more-history" class="secondary" hidden>Load older investigations</button>
-  <div class="sidebar-foot"><span class="status-dot"></span> <span id="workspace-label">LOCAL WORKSPACE</span><p>Fixture data · human-approved actions</p></div>
+  <button id="new-case" class="new-case" type="button" aria-keyshortcuts="N">New investigation</button>
+  <div id="rail-body" class="rail-body">
+    <div class="history-heading"><h2>Cases</h2><button id="refresh" class="rail-button" type="button" aria-label="Refresh cases"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+    <div class="queue-filters">
+      <input id="queue-search" type="search" maxlength="120" placeholder="Search issue or invoice" aria-label="Search cases by issue or invoice">
+      <select id="queue-status" aria-label="Filter cases by status"><option value="">All cases</option><option value="awaiting_approval">Needs review</option>
+        <option value="approved">Approved</option><option value="delivery_failed">Delivery failed</option></select>
+    </div>
+    <p id="queue-feedback" class="rail-note" role="status"></p>
+    <div id="history" class="history"></div><button id="more-history" class="rail-button more-history" type="button" hidden>Load older cases</button>
+    <div class="sidebar-foot">
+      <div class="workspace-actions"><button id="palette-open" class="rail-button palette-hint" type="button" aria-label="Open command palette"><span>Commands</span><kbd aria-hidden="true">⌘K</kbd></button><button id="theme-toggle" class="rail-button theme-toggle" type="button" data-theme-toggle><span class="theme-icon" aria-hidden="true"></span></button></div>
+      <div class="account-row"><span id="workspace-label">Local workspace</span><button id="sign-out" class="rail-button" type="button" hidden>Sign out</button></div>
+    </div>
+  </div>
 </aside>
-<main id="workspace">
-  <header class="topbar"><span>WORKSPACE / INVESTIGATIONS</span><div class="workspace-actions"><button id="palette-open" class="icon-button palette-hint" type="button" aria-label="Open command palette"><span aria-hidden="true">⌘K</span><span class="palette-label">Search &amp; commands</span></button><button id="theme-toggle" class="icon-button theme-toggle" type="button" data-theme-toggle><span class="theme-icon" aria-hidden="true"></span></button><span class="mode-tag" id="mode-tag">DETERMINISTIC DEMO</span><button id="sign-out" class="secondary" hidden>Sign out</button></div></header>
-  <p id="guest-banner" class="guest-banner" hidden role="note"><strong>Guest workspace.</strong> You are using the scripted demo agent; this workspace closes after 24 hours and its cases are then deleted. Try a scenario on the left, then approve or reject the proposal.</p>
-  <section class="intro"><div><p class="eyebrow orange">FROM CUSTOMER ISSUE TO CLEAR NEXT STEP</p><h1>Evidence first. Action with approval.</h1><p class="intro-copy">A support agent that investigates, cites its sources, and knows when to hand the decision to you.</p></div>
-    <dl class="stats" id="stats" aria-label="Workspace summary"><div><dt>Cases</dt><dd id="stat-total">0</dd></div><div class="stat-review"><dt>Needs review</dt><dd id="stat-review">0</dd></div><div class="stat-approved"><dt>Approved</dt><dd id="stat-approved">0</dd></div><div class="stat-rejected"><dt>Rejected</dt><dd id="stat-rejected">0</dd></div></dl></section>
-  <section id="workflow" class="workflow" hidden aria-labelledby="workflow-title"><h2 id="workflow-title">Inside an investigation</h2><ol><li><strong>Retrieve</strong><p>Find relevant playbooks and attach them as evidence. Live search can combine keyword matches with meaning-based matches.</p></li><li><strong>Investigate</strong><p>The live model records a checklist, chooses scoped read tools, and revises its plan after observations.</p></li><li><strong>Propose</strong><p>Check the draft against evidence requirements. Fix failed checks before saving the reply and proposal.</p></li><li><strong>Review</strong><p>You approve or reject. Approval creates one local review ticket; it does not issue a refund or change an account.</p></li></ol><p class="muted">Demo mode uses a deterministic planner. Live mode uses an LLM. Both share the same tools and approval boundary.</p></section>
-  <div class="desk">
-    <section class="composer" aria-labelledby="composer-title"><div class="section-top"><span class="eyebrow">01 / CUSTOMER CONTEXT</span><span class="small-label">NEW INVESTIGATION</span></div><h2 id="composer-title">What needs resolving?</h2>
-      <form id="investigate-form"><div class="field-row"><div><label for="account">Customer account</label><select id="account"><option value="acct_demo">Northstar Labs · Pro</option><option value="acct_basic">Cedar Studio · Basic</option><option value="acct_locked">Orbit Works · Business</option><optgroup label="Offline invoice examples"><option value="sample_a">Sample invoice A</option><option value="sample_b">Sample invoice B</option></optgroup></select></div><div><label for="mode">Agent mode</label><select id="mode"><option value="demo">Demo · no API key</option><option value="live" disabled>Live LLM · API key required</option></select></div></div>
+<main id="workspace" data-view="compose">
+  <p id="feedback" role="status" aria-live="polite" class="feedback"></p>
+  <section id="compose-view" class="compose-view">
+    <div class="composer">
+      <h1>New investigation</h1>
+      <p id="guest-banner" class="lead" hidden><strong>Guest workspace.</strong> A scripted agent works these cases with fictional data. The workspace closes after 24 hours and its cases are then deleted.</p>
+      <div class="scenarios" role="group" aria-labelledby="scenario-title"><p id="scenario-title">Start from an example</p><div><button type="button" data-scenario="billing">Duplicate charge</button><button type="button" data-scenario="outage">API timeouts</button><button type="button" data-scenario="login">Locked account</button><button type="button" data-scenario="export">Failed export</button></div></div>
+      <form id="investigate-form"><div class="field-row"><div><label for="account">Customer account</label><select id="account"><option value="acct_demo">Northstar Labs, Pro plan</option><option value="acct_basic">Cedar Studio, Basic plan</option><option value="acct_locked">Orbit Works, Business plan</option><optgroup label="Offline invoice examples"><option value="sample_a">Sample invoice A</option><option value="sample_b">Sample invoice B</option></optgroup></select></div><div><label for="mode">Agent</label><select id="mode"><option value="demo">Scripted demo</option><option value="live" disabled>Live AI, needs an API key</option></select></div></div>
       <div id="pilot-invoice" hidden><label for="invoice-id">Workspace Stripe Sandbox invoice ID</label><input id="invoice-id" maxlength="83" placeholder="in_…"></div>
       <div id="pilot-helpdesk" hidden><label for="zendesk-ticket">Investigate an existing Zendesk ticket (optional)</label>
       <input id="zendesk-ticket" inputmode="numeric" pattern="[1-9][0-9]{0,15}" maxlength="16" placeholder="Ticket number">
       <p class="field-hint">The ticket supplies the issue text. Review the selected billing account before submitting. Approval adds a private note to this ticket.</p></div>
       <p id="stripe-hint" class="field-hint" hidden>Relay will read invoice payments from this configured Stripe Sandbox invoice.</p>
-      <label for="message">Customer issue</label><textarea id="message" rows="6" maxlength="4000" required placeholder="Describe the issue, symptoms, and what the customer needs…">I was charged twice for the same invoice. Can you investigate and arrange a refund?</textarea>
-      <p class="field-hint">Use demo accounts only. Don’t include passwords or personal data. Press <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> to investigate.</p>
+      <div><label for="message">What did the customer write?</label><textarea id="message" rows="6" maxlength="4000" required aria-describedby="message-hint" placeholder="Describe the issue, symptoms, and what the customer needs…">I was charged twice for the same invoice. Can you investigate and arrange a refund?</textarea></div>
       <label class="policy-choice" id="policy-choice" hidden>
         <input type="checkbox" id="use-policies" checked> Use my workspace policies
       </label>
-      <button class="primary" id="run" type="submit">Investigate issue <span>↗</span></button></form>
+      <div class="submit-row"><button class="primary" id="run" type="submit">Investigate</button><p id="message-hint" class="field-hint">Leave out passwords and personal data. <span class="keys"><kbd>Ctrl</kbd> or <kbd>⌘</kbd> with <kbd>Enter</kbd> also starts it.</span></p></div></form>
       <details id="policy-library" class="policy-library" hidden>
         <summary>Workspace policies <span id="policy-count"></span></summary>
         <p class="muted">Upload a text or Markdown file, or paste a policy below. Live AI sends matching policy text to Gemini. Demo mode shows the matching citation with its scripted reply.</p>
@@ -94,25 +101,57 @@
         <p id="policy-status" class="feedback" role="status"></p>
         <div id="policies"></div>
       </details>
-      <p><a href="/demo">Practice routing billing cases ↗</a></p>
-      <p class="eyebrow scenario-title">TRY A SCENARIO</p><div class="scenarios"><button data-scenario="billing">Duplicate charge <span>↗</span></button><button data-scenario="outage">API timeouts <span>↗</span></button><button data-scenario="login">Locked account <span>↗</span></button><button data-scenario="export">Failed export <span>↗</span></button></div>
       <details id="workspace-info" hidden><summary>Workspace ID for pilot setup</summary><code id="workspace-id"></code></details>
-      <p id="feedback" role="status" aria-live="polite" class="feedback"></p>
-    </section>
-    <section class="resolution" aria-label="Investigation result"><div class="section-top"><span class="eyebrow">02 / INVESTIGATION RESULT</span><span id="result-state" class="small-label pill">READY</span></div><div id="empty-result"><div class="empty-symbol" aria-hidden="true">↳</div><h2 id="resolution-title">Every answer needs<br>a trail of evidence.</h2><p>Run an investigation to see the customer reply, retrieved sources, and proposed next action.</p><div class="empty-flow"><span>Issue</span><span>→</span><span>Tools</span><span>→</span><span>Review</span></div></div>
-      <div id="result" hidden><div class="result-meta" id="result-meta"></div><ol id="pipeline" class="pipeline" aria-label="Investigation stages"></ol><p id="run-context" class="muted"></p><section id="risk-banner" class="risk-banner" hidden role="note" aria-labelledby="risk-title"><p id="risk-title" class="eyebrow">UNTRUSTED INSTRUCTIONS DETECTED</p><p>Text in the issue or a workspace policy tried to direct the agent. It was treated as data. Check that the reply does not comply before approving.</p><ul id="risk-list"></ul></section><section id="case-brief" hidden aria-label="Case brief"><dl><dt>What we found</dt><dd id="finding"></dd><dt>Still uncertain</dt><dd id="uncertainty"></dd><dt>Next step</dt><dd id="next-step"></dd></dl></section><p id="run-progress" role="status" hidden></p><details id="plan-panel"><summary>Investigation plan and evidence checks</summary><section id="agent-state" class="agent-state"></section></details><div class="reply-head"><h2 id="reply-heading">Suggested customer reply</h2><div class="reply-tools"><button id="copy-reply" class="tool-button" type="button">Copy reply</button><button id="download-report" class="tool-button" type="button">Report .md</button></div></div><p id="answer" class="answer"></p><div id="citations" class="citations"></div><div class="approval"><p class="eyebrow orange">HUMAN DECISION REQUIRED</p><h3 id="action"></h3><p id="reason"></p><p id="approval-help" class="muted">Approval creates a local review ticket. Customer accounts and payments are not changed.</p><div id="review-editor" hidden><label for="review-text">Your revised reply</label><textarea id="review-text" rows="5" maxlength="4000"></textarea><div class="live-diff-head"><span class="diff-label">Changes so far</span><span id="diff-stats" class="diff-stats"></span></div><p id="live-diff" class="diff-text diff-inline" aria-live="off"></p></div>
-        <section id="original-reply" class="reply-diff" hidden aria-labelledby="diff-title"><h4 id="diff-title">Changes from the agent draft</h4><div class="diff-grid"><div><p class="diff-label">Agent draft</p><p id="original-text" class="diff-text"></p></div><div><p class="diff-label">Approved wording</p><p id="edited-text" class="diff-text"></p></div></div></section>
-        <div class="decision-buttons"><button class="secondary" id="edit-reply" type="button">Edit reply</button><button class="primary" id="approve">Approve review ticket ↗</button><button class="secondary" id="reject">Reject proposal</button></div><button id="retry-ticket" class="secondary" type="button" hidden>Retry ticket delivery</button><p id="decision-status" role="status"></p></div><button class="secondary" id="resume-run" hidden>Resume investigation ↗</button><button class="secondary" id="cancel-run" hidden>Cancel investigation</button><button class="secondary" id="retry-run" hidden>Retry as a new investigation ↗</button><button class="export" id="download">Download investigation JSON ↓</button></div>
-    </section>
-  </div>
-  <section id="trace-section" class="trace-section" hidden><div class="trace-header"><div><p class="eyebrow">03 / EXECUTION TRACE</p><h2>The work behind the answer.</h2></div><span id="trace-count" class="small-label"></span></div><dl id="run-cost" class="run-cost" aria-label="Time and cost for this investigation"></dl><div id="trace"></div></section>
-  <footer><span>RELAY / SUPPORT OPERATIONS</span><span>Bounded tool loop. Visible evidence. Human control.</span></footer>
+      <p class="practice-link"><a href="/demo">Practice routing three billing cases yourself</a></p>
+    </div>
+    <section id="workflow" class="workflow" aria-labelledby="workflow-title"><h2 id="workflow-title">What happens next</h2><ol>
+      <li><strong>Relay reads the policy.</strong> It finds the playbooks that apply to this issue.</li>
+      <li><strong>It checks the records.</strong> It can read this customer’s account and the service status, and nothing else.</li>
+      <li><strong>It drafts a reply.</strong> Each fact is compared with the record it came from. Wrong or uncited facts go back for correction.</li>
+      <li><strong>You decide.</strong> Approve, edit or reject. Relay cannot issue a refund or change an account.</li></ol></section>
+  </section>
+  <section id="case-view" class="case-view" aria-label="Investigation result">
+    <div id="result" hidden>
+      <header class="case-head">
+        <div class="case-title"><h1 id="case-account" tabindex="-1"></h1><span id="result-state" class="pill"></span></div>
+        <p id="run-context" class="customer-message"></p>
+        <p id="result-meta" class="result-meta"></p>
+        <ol id="pipeline" class="pipeline" aria-label="Investigation stages"></ol>
+        <p id="run-progress" role="status" hidden></p>
+      </header>
+      <section id="risk-banner" class="risk-banner" hidden role="note" aria-labelledby="risk-title"><h2 id="risk-title">This case contains instructions aimed at the agent</h2><p>Relay handles them as plain text. Check that the reply does not comply before approving.</p><ul id="risk-list"></ul></section>
+      <div class="case-body">
+        <div class="case-main">
+          <section class="reply" aria-labelledby="reply-heading">
+            <div class="reply-head"><h2 id="reply-heading">Suggested customer reply</h2><div class="reply-tools"><button id="copy-reply" class="tool-button" type="button">Copy</button><button id="download-report" class="tool-button" type="button">Download report</button></div></div>
+            <p id="answer" class="answer"></p>
+            <div id="review-editor" hidden><label for="review-text">Your revised reply</label><textarea id="review-text" rows="5" maxlength="4000"></textarea><div class="live-diff-head"><span class="diff-label">Changes so far</span><span id="diff-stats" class="diff-stats"></span></div><p id="live-diff" class="diff-text diff-inline" aria-live="off"></p></div>
+            <section id="original-reply" class="reply-diff" hidden aria-labelledby="diff-title"><h3 id="diff-title">Changes from the agent’s draft</h3><div class="diff-grid"><div><p class="diff-label">Agent draft</p><p id="original-text" class="diff-text"></p></div><div><p class="diff-label">Approved wording</p><p id="edited-text" class="diff-text"></p></div></div></section>
+            <p id="uncertainty" class="uncertainty" hidden></p>
+          </section>
+          <section class="approval" aria-labelledby="action"><h2 id="action"></h2><p id="next-step"></p><p id="reason"></p>
+            <div class="decision-buttons"><button class="primary" id="approve" type="button">Approve and create ticket</button><button class="secondary" id="edit-reply" type="button">Edit reply</button><button class="secondary danger" id="reject" type="button">Reject</button></div>
+            <p id="approval-help" class="muted">Approval creates a local review ticket. Customer accounts and payments are not changed.</p>
+            <p id="decision-status" role="status"></p><button id="retry-ticket" class="secondary" type="button" hidden>Retry ticket delivery</button></section>
+          <div class="run-actions"><button class="secondary" id="resume-run" type="button" hidden>Resume investigation</button><button class="secondary" id="retry-run" type="button" hidden>Retry as a new investigation</button><button class="secondary" id="cancel-run" type="button" hidden>Cancel investigation</button></div>
+        </div>
+        <section class="evidence" aria-labelledby="evidence-title"><h2 id="evidence-title">Evidence</h2>
+          <p id="evidence-note" class="evidence-note"><mark class="fact">Highlighted</mark> facts in the reply match these records.</p>
+          <section id="case-brief" hidden aria-label="Checked facts"><div id="finding"></div></section>
+          <div id="citations" class="citations"></div></section>
+      </div>
+      <section id="trace-section" class="trace-section" hidden aria-labelledby="trace-title"><div class="trace-header"><h2 id="trace-title">How Relay got here</h2><span id="trace-count" class="muted"></span></div>
+        <dl id="run-cost" class="run-cost" aria-label="Time and cost for this investigation"></dl><div id="trace"></div>
+        <details id="plan-panel" class="plan-panel"><summary>Investigation plan and evidence checks</summary><section id="agent-state" class="agent-state"></section></details>
+        <button class="link-button" id="download" type="button">Download the full record (JSON)</button></section>
+    </div>
+  </section>
 </main>
 
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
 <aside id="drawer" class="drawer" hidden role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1">
-  <header class="drawer-head"><div><p id="drawer-kind" class="eyebrow"></p><h2 id="drawer-title"></h2></div><button id="drawer-close" class="icon-button" type="button" aria-label="Close evidence">✕</button></header>
+  <header class="drawer-head"><div><h2 id="drawer-title"></h2><p id="drawer-kind" class="muted"></p></div><button id="drawer-close" class="icon-button" type="button" aria-label="Close evidence">✕</button></header>
   <p id="drawer-cited" class="drawer-cited"></p>
   <div id="drawer-body" class="drawer-body"></div>
   <details class="drawer-raw"><summary>Raw record</summary><pre id="drawer-raw"></pre></details>
@@ -120,7 +159,7 @@
 <dialog id="palette" class="palette" aria-label="Command palette">
   <form method="dialog" class="palette-form"><input id="palette-input" aria-label="Search cases and commands" type="text" autocomplete="off" spellcheck="false" placeholder="Search cases, scenarios and commands…" aria-controls="palette-list" aria-autocomplete="list" role="combobox" aria-expanded="true">
   <ul id="palette-list" class="palette-list" role="listbox" aria-label="Matching cases and commands"></ul>
-  <p class="palette-foot"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> run · <kbd>Esc</kbd> close · <kbd>?</kbd> all shortcuts</p></form>
+  <p class="palette-foot"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to run, <kbd>Esc</kbd> to close, <kbd>?</kbd> for all shortcuts</p></form>
 </dialog>
 <dialog id="shortcuts" class="shortcuts" aria-labelledby="shortcuts-title">
   <h2 id="shortcuts-title">Keyboard shortcuts</h2>

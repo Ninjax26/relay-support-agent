@@ -49,6 +49,15 @@ class FlaskAppTests(unittest.TestCase):
         self.assertTrue(inspect("web/relay-demo.gif", b"unreviewed"))
         self.assertEqual(self.client.get("/reports/private.json", headers=self.headers).status_code, 401)
 
+    def test_interface_font_is_served_cached_and_pinned(self):
+        from scripts.check_publish import inspect
+        response = self.client.get("/fonts/schibsted-grotesk.woff2", headers=self.headers)
+        self.assertEqual((response.status_code, response.content_type), (200, "font/woff2"))
+        self.assertIn("max-age", response.headers["Cache-Control"])
+        self.assertEqual(inspect("web/fonts/schibsted-grotesk.woff2", response.data), [])
+        self.assertTrue(inspect("web/fonts/schibsted-grotesk.woff2", b"unreviewed"))
+        self.assertIn("no-store", self.client.get("/styles.css", headers=self.headers).headers["Cache-Control"])
+
     def test_host_origin_and_auth_checks(self):
         self.assertEqual(self.client.get("/", headers={"Host": "evil.example"}).status_code, 400)
         self.assertEqual(self.client.get("/api/runs", headers=self.headers).status_code, 401)

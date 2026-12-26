@@ -38,6 +38,8 @@ ASSETS = {
     "/google-sign-in.png": ("google-sign-in.png", "image/png"),
     "/relay-demo.gif": ("relay-demo.gif", "image/gif"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/fonts/schibsted-grotesk.woff2": ("fonts/schibsted-grotesk.woff2", "font/woff2"),
+    "/fonts/OFL.txt": ("fonts/OFL.txt", "text/plain; charset=utf-8"),
     "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
     **{f"/js/{path.name}": (f"js/{path.name}", "text/javascript; charset=utf-8")
        for path in sorted((WEB / "js").glob("*.js"))},
@@ -230,7 +232,11 @@ class RelayAPI:
     # ---- public GET routes ---------------------------------------------
     def asset(self, req, user):
         file, content_type = ASSETS[req.path]
-        return Response(200, (WEB / file).read_bytes(), content_type)
+        response = Response(200, (WEB / file).read_bytes(), content_type)
+        if content_type == "font/woff2":
+            # Fetching the font again on every page view would make the text reflow.
+            response.headers["Cache-Control"] = "public, max-age=604800"
+        return response
 
     def demo_page(self, req, user):
         from .demo import invoice_demo

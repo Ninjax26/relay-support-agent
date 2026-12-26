@@ -33,7 +33,10 @@ const check = (name, fn) => results.push([name, fn]);
   await p.locator('#password').fill('temporary review password');
   await p.locator('#auth-submit').click();
   await p.locator('#app').waitFor();
+  // The form and a saved case share the main column, so open the form first.
+  const compose = async () => { await p.locator('#new-case').click(); await p.locator('#run').waitFor(); };
   async function make(key) {
+    await compose();
     await p.locator(`[data-scenario="${key}"]`).click();
     const msg = await p.locator('#message').inputValue();
     await p.locator('#run').click();
@@ -195,6 +198,56 @@ const check = (name, fn) => results.push([name, fn]);
     assert.ok(await p.evaluate(() => document.activeElement.classList.contains('evidence-chip')));
   });
 
+  check('Checked facts are marked in the reply and in the records', async () => {
+    for (const [id, facts] of [[billing, ['two settled', 'USD 49', 'INV-204']], [outage, ['degraded', 'ap-south-1', 'INC-042']]]) {
+      await open(id);
+      const [reply, records] = await p.evaluate(() => ['#answer mark', '#citations mark'].map(s => [...document.querySelectorAll(s)].map(n => n.textContent)));
+      assert.deepEqual(reply, facts);
+      for (const text of facts.slice(1)) assert.ok(records.includes(text), text + ' is not marked in a record');
+      const summary = await p.evaluate(async id => (await (await fetch('/api/runs/' + id)).json()).answer.summary, id);
+      assert.equal(await p.locator('#answer').textContent(), summary, 'marking must not change the reply');
+    }
+  });
+
+  check('Review shortcuts do nothing while the reviewer is writing a new case', async () => {
+    await open(outage);
+    await compose();
+    await p.locator('#compose-view h1').click();
+    await p.keyboard.press('a');
+    await p.keyboard.press('r');
+    await p.keyboard.press('e');
+    assert.equal(await p.locator('#confirm').evaluate(d => d.open), false);
+    assert.equal(await p.locator('#review-editor').evaluate(n => n.hidden), true);
+    assert.equal(await status(outage), 'awaiting_approval');
+    assert.equal(await p.locator('#workspace').getAttribute('data-view'), 'compose');
+    await open(outage);
+    assert.equal(await p.locator('#approve').isVisible(), true);
+  });
+
+  check('The case list opens and closes on a phone', async () => {
+    await p.setViewportSize({width: 390, height: 800});
+    try {
+      assert.equal(await p.locator('#queue-search').isVisible(), false);
+      await p.locator('#queue-toggle').click();
+      await accessible();
+      await open(billing);
+      assert.equal(await p.locator('#queue-search').isVisible(), false);
+      assert.equal(await p.locator('#queue-toggle').getAttribute('aria-expanded'), 'false');
+    } finally { await p.setViewportSize({width: 1280, height: 900}); }
+  });
+
+  check('Both themes and views pass the accessibility audit', async () => {
+    await open(outage);
+    for (const theme of ['light', 'dark']) {
+      await p.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+      await p.waitForTimeout(250);
+      await accessible();
+      await compose();
+      await accessible();
+      await open(outage);
+    }
+  });
+
   check('R07/R08 approved heading and report keep account facts', async () => {
     await open(locked);
     assert.equal(await p.locator('#reply-heading').innerText(), 'Approved reply');
@@ -224,6 +277,7 @@ const check = (name, fn) => results.push([name, fn]);
   });
 
   check('R10 policy upload accepts 3,000 code points of emoji', async () => {
+    await compose();
     await p.locator('#policy-library summary').first().click();
     const text = '📦'.repeat(1600);
     await p.locator('#policy-file').setInputFiles({name: 'symbols.txt', mimeType: 'text/plain', buffer: Buffer.from(text)});
@@ -325,6 +379,7 @@ const check = (name, fn) => results.push([name, fn]);
       await route.fulfill({response});
     });
     try {
+      await compose();
       await p.locator('[data-scenario="login"]').click();
       const start = p.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/api/runs'));
       await p.locator('#run').click();
@@ -388,8 +443,8 @@ const check = (name, fn) => results.push([name, fn]);
   check('Trace shows time, tokens and cost for the case', async () => {
     await open(outage);
     const cost = await p.locator('#run-cost').innerText();
-    assert.match(cost, /WALL TIME|Wall time/i);
-    assert.match(cost, /\$0 · scripted demo/);
+    assert.match(cost, /Total time/);
+    assert.match(cost, /\$0 \(scripted demo\)/);
     assert.ok(await p.locator('#trace .time-bar').count() > 0);
   });
 

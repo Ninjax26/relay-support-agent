@@ -1,4 +1,4 @@
-import { $, active, activeRequests, api, delivering, element, feedback, loadStats, pill, rememberRun, state } from './core.js';
+import { $, accountName, active, activeRequests, api, delivering, element, feedback, loadStats, pill, rememberRun, setView, state, viewing } from './core.js';
 import { render } from './render.js';
 import { relativeTime, skeletonLines } from './ui.js';
 
@@ -45,11 +45,12 @@ export async function history(append=false) {
       button.dataset.run = run.id;
       button.classList.toggle('selected', run.id === state.current?.id);
       const status = run.delivery_state === 'failed' ? 'delivery_failed' : run.status;
-      const meta = element('span', [run.account_id, run.mode, relativeTime(run.created_at)].filter(Boolean).join(' · '), 'meta');
+      const meta = element('span', `${accountName(run.account_id)}, ${relativeTime(run.created_at)}`, 'meta');
       meta.title = new Date(run.created_at).toLocaleString();
       button.append(element('span', run.message.slice(0,70) + (run.message.length > 70 ? '…' : ''), 'issue'), meta, pill(status));
-      if (run.risk) button.append(element('span', '⚑ Injection signal', 'risk'));
-      button.onclick = () => watch(run.id).catch(error => feedback(error.message,true));
+      if (run.risk) button.append(element('span', 'Contains instructions', 'risk'));
+      button.setAttribute('aria-current', String(viewing('case') && run.id === state.current?.id));
+      button.onclick = () => openCase(run.id).catch(error => feedback(error.message,true));
       fragment.append(button);
     }
     if (append) {
@@ -64,7 +65,7 @@ export async function history(append=false) {
     state.nextCursor = cursor;
     $('more-history').hidden = !state.nextCursor;
     $('queue-feedback').textContent = $('history').childElementCount ? '' :
-      (query || status ? 'No cases match your search.' : 'No investigations yet.');
+      (query || status ? 'No cases match your search.' : 'No cases yet. Start with an example.');
   } catch (error) {
     if (request === state.queueRequest) $('queue-feedback').textContent = error.message;
   } finally {
@@ -83,6 +84,13 @@ export function refreshQueue() {
 }
 $('queue-search').addEventListener('input', refreshQueue);
 $('queue-status').addEventListener('change', refreshQueue);
+// Every deliberate jump to a case goes through here. Background updates never change the view.
+export function openCase(id) {
+  setView('case');
+  $('sidebar').classList.remove('queue-open');
+  $('queue-toggle').setAttribute('aria-expanded', 'false');
+  return watch(id);
+}
 export function processRun(run) {
   if (!state.requestWorker || !active(run) || activeRequests.has(run.id)) return;
   if (run.status === 'running' && Date.now() - Date.parse(run.updated_at) < 100000) return;
@@ -121,7 +129,7 @@ export async function pollWatch(id) {
         return;
       }
       if(delivering(run)) { feedback('Approval saved. Delivering the review ticket to the help desk…'); }
-      else feedback(run.status==='queued' ? 'Investigation queued. You can submit another issue while workers are busy.' : `Investigation running · ${run.trace.length} saved steps. You can leave and return to this run.`);
+      else feedback(run.status==='queued' ? 'Investigation queued. You can submit another issue while workers are busy.' : `Investigation running, ${run.trace.length} steps saved. You can leave and return to this run.`);
     } catch(error) {
       if(++failures>=5) { feedback('Progress connection lost. The job may still be running. Select it from history or refresh to reconnect.',true); return; }
     }
@@ -140,7 +148,7 @@ export async function watch(id) {
     const run=JSON.parse(event.data);
     render(run);
     if (run.cancel_requested && run.status==='running') feedback('Cancellation requested. Relay will stop after the current model request finishes.');
-    else if (active(run)) feedback(run.status==='queued'?'Investigation queued.':'Investigation running · '+run.trace.length+' saved steps.');
+    else if (active(run)) feedback(run.status==='queued'?'Investigation queued.':'Investigation running, '+run.trace.length+' steps saved.');
     else if (delivering(run)) feedback('Approval saved. Delivering the ticket to the help desk…');
     else {
       source.close(); state.activeStream=null;

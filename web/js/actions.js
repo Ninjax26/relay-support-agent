@@ -1,6 +1,6 @@
-import { $, api, delivering, element, feedback, scenarios, state } from './core.js';
+import { $, api, delivering, element, feedback, scenarios, setView, state, viewing } from './core.js';
 import { render } from './render.js';
-import { history, processRun, watch } from './runs.js';
+import { history, openCase, processRun, watch } from './runs.js';
 import { diffStats, renderDiff, wordDiff } from './diff.js';
 import { caseReport } from './report.js';
 import { copyText, download, toast } from './ui.js';
@@ -24,11 +24,13 @@ $('investigate-form').onsubmit=async event=>{
     processRun(run);
     if (stillSelected()) {
       render(run);
-      if (window.matchMedia('(max-width: 760px)').matches) $('result-state').scrollIntoView({block:'start'});
+      window.scrollTo(0, 0);
+      setView('case');
+      $('case-account').focus({preventScroll: true});
       watch(run.id).catch(error=>feedback(error.message,true));
     } else {
       toast('New investigation saved to the queue.', 'success', 8000, {
-        label: 'Open case', run: () => watch(run.id).catch(error => feedback(error.message, true))
+        label: 'Open case', run: () => openCase(run.id).catch(error => feedback(error.message, true))
       });
     }
     await history();
@@ -36,7 +38,7 @@ $('investigate-form').onsubmit=async event=>{
     if (stillSelected()) feedback(error.message, true);
     else toast('Submission failed. ' + error.message, 'error');
   }
-  finally { $('run').disabled=false; $('run').replaceChildren(document.createTextNode('Investigate issue'),element('span','↗')); }
+  finally { $('run').disabled=false; $('run').textContent='Investigate'; }
 };
 // A response can arrive after the reviewer has already selected another case.
 // Keep the queue current, but only start a new watch for the original selection.
@@ -62,7 +64,7 @@ async function runAction(button, action, receiptKey) {
     await history();
   } catch (error) {
     if (stillSelected()) feedback(error.message, true);
-    else toast(`Case ${id.slice(0, 8)} · ${error.message}`, 'error');
+    else toast(`Case ${id.slice(0, 8)}: ${error.message}`, 'error');
   } finally {
     button.disabled = false;
   }
@@ -78,7 +80,7 @@ export function updateBillingSource() {
   $('stripe-hint').hidden = $('account').selectedOptions[0]?.dataset.stripe !== 'true';
 }
 $('account').addEventListener('change', updateBillingSource);
-document.querySelectorAll('[data-scenario]').forEach(button=>button.onclick=()=>{const [account,message]=scenarios[button.dataset.scenario];$('account').value=account;updateBillingSource();$('message').value=message;$('message').focus();feedback('Scenario loaded. Select Investigate issue to run it.');});
+document.querySelectorAll('[data-scenario]').forEach(button=>button.onclick=()=>{const [account,message]=scenarios[button.dataset.scenario];$('account').value=account;updateBillingSource();$('message').value=message;$('message').focus();feedback('Scenario loaded. Select Investigate to run it.');});
 $('edit-reply').onclick = () => {
   if (!state.current || state.current.status !== 'awaiting_approval') return;
   const opening = $('review-editor').hidden;
@@ -94,7 +96,7 @@ $('edit-reply').onclick = () => {
 // whatever happens to be selected when an asynchronous prompt or request finishes.
 export function reviewTarget() {
   const run = state.current;
-  if (!run || run.status !== 'awaiting_approval') return null;
+  if (!run || run.status !== 'awaiting_approval' || !viewing('case')) return null;
   const edited = !$('review-editor').hidden;
   return {id: run.id, version: run.version, message: run.message, action: run.answer?.action,
     summary: edited ? $('review-text').value : null};
@@ -114,7 +116,7 @@ export async function decide(decision, target = reviewTarget()) {
     if (showing()) render(run);
     await history();
     if (showing()) feedback(decision==='approve'?'Approval saved.':'Proposal rejected.');
-    toast(decision==='approve' ? `Approved “${label}” · ${run.ticket_id || 'review ticket created'}` : `Rejected “${label}” · no ticket created`, decision==='approve' ? 'success' : 'info');
+    toast(decision==='approve' ? `Approved “${label}”. Ticket ${run.ticket_id || 'created'}.` : `Rejected “${label}”. No ticket created.`, decision==='approve' ? 'success' : 'info');
     if(delivering(run) && showing())watch(run.id).catch(error=>feedback(error.message,true));
   }
   catch(error) {
@@ -132,10 +134,18 @@ export async function decide(decision, target = reviewTarget()) {
 $('approve').onclick=()=>decide('approve', reviewTarget());$('reject').onclick=()=>decide('reject', reviewTarget());
 $('refresh').onclick=()=>{history().catch(error=>feedback(error.message,true));if(state.current)watch(state.current.id).catch(error=>feedback(error.message,true));};
 $('download').onclick=()=>{if(!state.current)return;const url=URL.createObjectURL(new Blob([JSON.stringify(state.current,null,2)],{type:'application/json'}));const link=element('a');link.href=url;link.download=`relay-${state.current.id}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
-$('workflow-nav').onclick=()=>{$('workflow').hidden=!$('workflow').hidden;$('workflow-nav').setAttribute('aria-expanded',String(!$('workflow').hidden));if(!$('workflow').hidden)$('workflow').scrollIntoView({block:'nearest'});};
-$('workflow-nav').setAttribute('aria-expanded','false');$('workflow-nav').setAttribute('aria-controls','workflow');
-$('workspace-nav').onclick=()=>{$('message').focus();};
-$('mode').onchange=()=>{$('mode-tag').textContent=$('mode').value==='demo'?'DETERMINISTIC DEMO':'LIVE LLM';};
+$('new-case').onclick = () => {
+  setView('compose');
+  $('sidebar').classList.remove('queue-open');
+  $('queue-toggle').setAttribute('aria-expanded', 'false');
+  window.scrollTo(0, 0);
+  $('message').focus({preventScroll: true});
+  $('message').select();
+};
+$('queue-toggle').onclick = () => {
+  const open = $('sidebar').classList.toggle('queue-open');
+  $('queue-toggle').setAttribute('aria-expanded', String(open));
+};
 
 export function updateLiveDiff() {
   if (!state.current?.answer) return;
@@ -143,7 +153,7 @@ export function updateLiveDiff() {
   const {added, removed, approximate} = diffStats(ops);
   renderDiff($('live-diff'), ops, 'inline');
   $('diff-stats').textContent = approximate ? 'Changed region shown as a block (too long to align word by word)'
-    : added || removed ? `+${added} / −${removed} words` : 'No changes yet';
+    : added || removed ? `${added} added, ${removed} removed` : 'No changes yet';
 }
 $('review-text').addEventListener('input', updateLiveDiff);
 $('copy-reply').onclick = async () => {

@@ -34,7 +34,7 @@ def case_panel(account, follow_up=False):
         if follow_up else answer["summary"]
     )
     return f"""<article class="case-panel" id="{case_id}" data-route="{escape(answer['action'])}">
-      <header><p class="eyebrow">Billing investigation</p><h2 tabindex="-1">{escape(title)}</h2></header>
+      <header><h2 tabindex="-1">{escape(title)}</h2></header>
       <blockquote><small>Customer message</small>“{escape(message)}”</blockquote>
       <h3>Payment records</h3><p>Invoice total <strong>USD {escape(invoice['invoice_amount'])}</strong></p>
       <table><thead><tr><th>Payment reference</th><th>Status</th><th>USD</th></tr></thead><tbody>{rows}</tbody></table>
@@ -52,11 +52,11 @@ def case_panel(account, follow_up=False):
 def invoice_demo():
     panels = "".join(case_panel(key) for key in ("sample_a", "sample_b")) + case_panel("sample_b", follow_up=True)
     return ("""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-      <title>Practice inbox · Relay</title><script src="/theme.js"></script><link rel="stylesheet" href="/styles.css"><script src="/demo.js" defer></script></head>
-      <body><main class="practice"><header class="practice-bar"><strong>↗ Relay</strong><a href="/">Open workspace ↗</a></header>
-      <p class="eyebrow orange">Support desk / Practice</p><h1>Three cases. Follow the evidence.</h1>
-      <p>Inspect the synthetic payments and route each case. Compare your decision with Relay’s rules-based investigation.</p>
-      <div class="practice-layout"><nav aria-label="Practice inbox"><h2>Inbox</h2>
+      <title>Practice cases, Relay</title><script src="/theme.js"></script><link rel="stylesheet" href="/styles.css"><script src="/demo.js" defer></script></head>
+      <body><main class="practice"><header class="practice-bar"><a class="brand" href="/" aria-label="Relay home"><span class="brand-mark" aria-hidden="true"></span>relay</a><a href="/">Open the workspace</a></header>
+      <h1>Route three billing cases</h1>
+      <p>Read the payments, choose a queue, then see what Relay recommends. All data is fictional.</p>
+      <div class="practice-layout"><nav aria-label="Practice cases"><h2>Cases</h2>
       <a href="#sample_a">Sample invoice A <span></span></a><a href="#sample_b">Sample invoice B <span></span></a>
       <a href="#sample_pending">Pending bank entry <span></span></a>
       <p id="case-count" aria-live="polite"></p><button type="button" id="restart" hidden>Restart practice</button></nav>
