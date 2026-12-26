@@ -32,7 +32,7 @@ cd relay-support-agent
 python3 server.py
 ```
 
-Open **http://127.0.0.1:8000**, pick a scenario, and select **Investigate issue**. Inspect the sources and trace before approving or rejecting.
+Open **http://127.0.0.1:8000**, pick a scenario, and select **Investigate**. Inspect the sources and trace before approving or rejecting.
 
 | Scenario | Investigation |
 | --- | --- |

@@ -1,11 +1,11 @@
 // Command palette (⌘K / Ctrl+K) and single-key shortcuts for reviewers.
-import { $, element, state } from './core.js';
+import { $, element, state, viewing } from './core.js';
 import { decide, reviewTarget } from './actions.js';
 import { closeDrawer } from './drawer.js';
 import { confirmAction, toast } from './ui.js';
 
 const typing = target => target.closest?.('input, textarea, select, [contenteditable="true"]');
-const pending = () => state.current?.status === 'awaiting_approval';
+const pending = () => viewing('case') && state.current?.status === 'awaiting_approval';
 let items = [], active = 0;
 
 const caseLabel = target => `“${target.message.length > 70 ? target.message.slice(0, 70) + '…' : target.message}”`;
@@ -14,7 +14,7 @@ export async function approveWithConfirm() {
   const target = reviewTarget();
   if (!target) return toast('There is no proposal awaiting review.', 'warn');
   const ok = await confirmAction(target.summary !== null ? 'Approve the edited reply?' : 'Approve this proposal?',
-    `${caseLabel(target)} · ${target.action.replaceAll('_', ' ')}. This records your decision and creates the review ticket. No refund or account change is executed.`, 'Approve');
+    `${caseLabel(target)}. Next step: ${target.action.replaceAll('_', ' ')}. This records your decision and creates the review ticket. No refund or account change is executed.`, 'Approve');
   // The prompt closes itself if the reviewer switches cases, so ok always refers to target.
   if (ok && state.current?.id === target.id) decide('approve', target);
 }
@@ -28,9 +28,7 @@ export async function rejectWithConfirm() {
 
 function newInvestigation() {
   closeDrawer();
-  $('investigate-form').scrollIntoView({block: 'center'});
-  $('message').focus();
-  $('message').select();
+  $('new-case').click();
 }
 
 function moveCase(step) {
@@ -50,14 +48,14 @@ function setFilter(value) {
 function commands() {
   const list = [
     {group: 'Actions', label: 'New investigation', key: 'N', run: newInvestigation},
-    ...[...document.querySelectorAll('[data-scenario]')].map(button => ({group: 'Scenarios', label: 'Load scenario · ' + button.firstChild.textContent.trim(), run: () => button.click()})),
+    ...[...document.querySelectorAll('[data-scenario]')].map(button => ({group: 'Examples', label: 'Example: ' + button.textContent.trim(), run: () => { newInvestigation(); button.click(); }})),
   ];
   if (pending()) {
     list.push({group: 'Review', label: 'Approve proposal…', key: 'A', run: approveWithConfirm},
       {group: 'Review', label: 'Reject proposal…', key: 'R', run: rejectWithConfirm},
       {group: 'Review', label: $('review-editor').hidden ? 'Edit reply' : 'Discard reply edit', key: 'E', run: () => $('edit-reply').click()});
   }
-  if (state.current?.answer) {
+  if (viewing('case') && state.current?.answer) {
     list.push({group: 'Case', label: 'Copy reply', key: 'C', run: () => $('copy-reply').click()},
       {group: 'Case', label: 'Download Markdown report', run: () => $('download-report').click()},
       {group: 'Case', label: 'Download investigation JSON', run: () => $('download').click()});
@@ -71,9 +69,9 @@ function commands() {
     {group: 'Queue', label: 'Show all cases', run: () => setFilter('')},
     {group: 'Queue', label: 'Refresh queue', run: () => $('refresh').click()},
     {group: 'Workspace', label: 'Change theme', key: 'T', run: () => toast('Theme: ' + window.relayTheme.cycle())},
-    {group: 'Workspace', label: 'How it works', run: () => $('workflow-nav').click()},
+    {group: 'Workspace', label: 'How it works', run: () => { newInvestigation(); $('workflow').scrollIntoView({block: 'nearest'}); }},
     {group: 'Workspace', label: 'Keyboard shortcuts', key: '?', run: () => $('shortcuts').showModal()});
-  if (!$('sign-out').hidden) list.push({group: 'Workspace', label: 'Sign out', run: () => $('sign-out').click()});
+  if (!$('sign-out').hidden) list.push({group: 'Workspace', label: $('sign-out').textContent, run: () => $('sign-out').click()});
   return list;
 }
 
@@ -167,7 +165,7 @@ document.addEventListener('keydown', event => {
   const actions = {
     '/': () => $('queue-search').focus(), n: newInvestigation, j: () => moveCase(1), k: () => moveCase(-1),
     e: () => pending() && $('edit-reply').click(), a: approveWithConfirm, r: rejectWithConfirm,
-    c: () => state.current?.answer && $('copy-reply').click(), t: () => toast('Theme: ' + window.relayTheme.cycle()),
+    c: () => viewing('case') && state.current?.answer && $('copy-reply').click(), t: () => toast('Theme: ' + window.relayTheme.cycle()),
     '?': () => $('shortcuts').showModal(),
   };
   const handler = actions[event.key.length === 1 ? event.key.toLowerCase() : event.key];

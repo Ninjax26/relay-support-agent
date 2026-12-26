@@ -2,7 +2,7 @@ import { updateBillingSource } from './actions.js';
 import { $, api, element, feedback, recallRun, state } from './core.js';
 import { loadPolicies } from './policies.js';
 import { startGuest } from './auth.js';
-import { history, watch } from './runs.js';
+import { history, openCase } from './runs.js';
 
 export async function initialize() {
   const query = new URL(location.href).searchParams;
@@ -27,14 +27,14 @@ export async function initialize() {
   if (session.user?.guest) {
     $('mode').value = 'demo';
     $('mode').options[1].disabled = true;
-    $('mode').options[1].textContent = 'Live AI · sign in to use';
+    $('mode').options[1].textContent = 'Live AI, sign in to use';
   }
   $('app').hidden = false;
   if (session.user) {
     state.lastRunKey = 'relay-last-run:' + session.user.id;
-    $('workspace-label').textContent = session.user.guest ? 'GUEST WORKSPACE · 24 H' : session.user.username;
+    $('workspace-label').textContent = session.user.guest ? 'Guest, closes in 24 h' : session.user.username;
     if (session.user.guest) {
-      $('sign-out').textContent = 'End guest session';
+      $('sign-out').textContent = 'End session';
       $('guest-banner').hidden = false;
     }
     $('workspace-info').hidden = false;
@@ -48,7 +48,7 @@ export async function initialize() {
   state.requestWorker = config.request_worker;
   state.pricing = config.pricing || null;
   if (config.pilot_stripe) {
-    const option = element('option', 'My workspace · Stripe Sandbox invoice');
+    const option = element('option', 'My workspace, Stripe Sandbox invoice');
     option.value = 'workspace_invoice';
     $('account').append(option);
   }
@@ -77,14 +77,14 @@ export async function initialize() {
     $('account').append(group);
   }
   $('mode').options[1].disabled = Boolean(session.user?.guest) || !config.live_available;
-  if (session.user && !session.user.guest) $('mode').options[1].textContent = config.live_available ? 'Live AI · ' + (config.provider === 'gemini' ? 'Gemini' : 'OpenAI') : 'Live AI · unavailable';
+  if (session.user && !session.user.guest) $('mode').options[1].textContent = config.live_available ? 'Live AI, ' + (config.provider === 'gemini' ? 'Gemini' : 'OpenAI') : 'Live AI, unavailable';
   if (config.ticket_connector === 'sandbox') {
     state.defaultApprovalHelp = 'Approval sends the suggested reply, rationale, and cited evidence to the help-desk sandbox.';
   }
   await history();
   updateBillingSource();
   const lastRun = recallRun();
-  if (lastRun) watch(lastRun).catch(error => feedback(error.message, true));
+  if (lastRun) openCase(lastRun).catch(error => feedback(error.message, true));
 }
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 initialize().catch(error => {
