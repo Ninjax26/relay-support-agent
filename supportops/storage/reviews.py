@@ -44,11 +44,11 @@ class ReviewsMixin:
                 # The reviewer decided on a version of the case that is no longer current.
                 raise ValueError("This case changed after you opened it. Review the latest version before deciding.")
             if decision == "approve":
-                from ..verification import check_proposal
+                from ..verification import review_findings
                 # Pending drafts may have been verified by an older release.
                 proposal = {**run["answer"], "summary": edited_summary or run["answer"]["summary"]}
                 evidence = {r["id"]: r for r in run["evidence"] if r["id"] in proposal["citations"]}
-                problems = check_proposal(proposal, evidence, declared=False)
+                problems = review_findings(proposal, evidence, declared=False)
                 if problems:
                     raise ValueError(problems[0]["message"])
                 if proposal["summary"] != run["answer"]["summary"]:

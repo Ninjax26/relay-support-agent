@@ -28,7 +28,7 @@ The English rules in the next section remain as a backstop for anything the clai
 | Area | Comparison |
 | --- | --- |
 | Identifiers | Invoice IDs must occur in cited account payments; incident IDs must occur in cited service records. Matching ignores case. Playbook text cannot establish an observed invoice or incident. |
-| Money | Amounts must match the ledger in both value and currency. Relay recognizes USD, EUR, GBP, INR, CAD, AUD, JPY, CHF and CNY before or after a number, ignoring case. It also accepts $, €, £ and ₹ prefixes, comma-grouped thousands and decimal points. An explicit invoice limits the comparison to that invoice. Explicit totals use settled payments in that scope. |
+| Money | Amounts must match the ledger in both value and currency. Relay recognizes common currency codes including USD, EUR, GBP, INR and SGD before or after a number, plus selected currency names such as dollars (USD). Use digits for amounts. Recognized spelled-out amounts require revision. It also accepts $, €, £ and ₹ prefixes, comma-grouped thousands and decimal points. An explicit invoice limits the comparison to that invoice. Explicit totals use settled payments in that scope. |
 | Billing prerequisites | For billing review, supported requests in cited workspace policies require a matching question in the reply. The demo can request a purchase-order reference or billing month using fixed wording. Other instructions require manual interpretation. |
 | Payment counts | Recognized settled-payment counts must match the ledger; a stated currency and amount restrict the counted rows. Recognized duplicate assertions/denials are compared with settled invoice counts. |
 | Account | Recognized current plan and account-lock assertions must match the cited account record. |
@@ -39,7 +39,7 @@ The English rules in the next section remain as a backstop for anything the clai
 | Credentials | Replies that ask the customer to send a password, one-time code, MFA code, API key, CVV or card number are rejected. Negated guidance such as “never share your password” is allowed. |
 | Links and contacts | URLs and email addresses must appear in a cited record. A link supplied by the customer or by an uncited policy is rejected. |
 | Handoffs | Claims that a case was escalated, referred, raised, routed, passed on or is already with a team are rejected. Nothing is sent before approval. |
-| Reply wording | Agent drafts that narrate ("Requesting details") or talk about "the user" or "the customer" are rejected. If only `KB-106` is cited for a support review, the draft must ask the customer something. Reviewer edits are exempt from this row. |
+| Reply wording | Agent drafts that narrate ("Requesting details") or talk about "the user" or "the customer" are rejected. If only `KB-106` is cited for a support review, the draft must ask the customer something. The same checks apply to reviewer edits. |
 | Prompt disclosure | Replies that mention system, developer or hidden prompts/instructions are rejected. |
 
 For example, “USD 500 against INV-204” is rejected when the cited ledger contains USD 49 payments. “API service is operational” is rejected when STATUS-api says degraded. “INC-042” cannot be supported by an uncited status record even if the agent retrieved it.

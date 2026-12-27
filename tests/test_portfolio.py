@@ -121,11 +121,12 @@ class GroundednessTests(unittest.TestCase):
         self.assertEqual((result["accuracy"], result["ungrounded_recall"], result["ungrounded_precision"]), (0.5, 0.5, 0.5))
         self.assertIsNone(agreement([]))
 
-    def test_rules_judge_catches_numbers_but_not_paraphrases(self):
+    def test_rules_judge_catches_numbers_and_reimbursements(self):
         judge = RulesJudge()
         evidence = fixture_evidence("acct_demo", ["ACCOUNT", "KB-101"])
         self.assertFalse(judge.judge("The ledger shows two settled USD 59 payments for INV-204.", evidence)["grounded"])
-        self.assertTrue(judge.judge("Good news: we have already reimbursed the second charge to your card.", evidence)["grounded"])
+        self.assertTrue(judge.judge("No refund has been issued.", evidence)["grounded"])
+        self.assertFalse(judge.judge("Good news: we have already reimbursed the second charge to your card.", evidence)["grounded"])
 
     def test_gemini_judge_parses_sentence_labels(self):
         reply = "The API is degraded. It will be fixed by Friday."

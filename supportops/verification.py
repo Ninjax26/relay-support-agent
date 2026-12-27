@@ -9,7 +9,7 @@ import unicodedata
 from collections import Counter
 from decimal import Decimal
 from .safety import SIGNALS, negated
-from .claims import check_claims, undeclared
+from .claims import MONEY, WORD_AMOUNT, check_claims, money_value, undeclared
 
 CHECKS = ["structured claims against cited records", "cited structured identifiers", "invoice amounts, currencies and settled counts",
           "account plan and lock state", "export eligibility", "service state and incident region",
@@ -47,17 +47,11 @@ def check_reply(proposal):
     return findings
 
 
-CODES = r"USD|EUR|GBP|INR|CAD|AUD|JPY|CHF|CNY"
-SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP", "₹": "INR"}
-AMOUNT = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-MONEY = re.compile(
-    rf"(?:\b({CODES})|([{''.join(SYMBOLS)}]))\s*({AMOUNT})\b"
-    rf"|(?<![\w.,-])({AMOUNT})\s*({CODES})\b", re.I)
-
-
-def money_value(match):
-    currency = SYMBOLS[match[2]] if match[2] else (match[1] or match[5]).upper()
-    return currency, Decimal((match[3] or match[4]).replace(",", ""))
+def review_findings(proposal, evidence, *, declared=True):
+    """Apply the same content checks to the agent draft and the final reviewed text."""
+    findings = check_proposal(proposal, evidence, declared=declared)
+    findings.extend(check_reply(proposal))
+    return findings
 
 
 def billing_requirements(evidence):
@@ -143,6 +137,11 @@ def check_proposal(proposal, evidence, declared=True):
             if causal and not negated(clause, causal.start()):
                 fail("causality", field, causal[0], [], "Report the incident separately. Records do not establish causation.")
             completed = [
+                r"\b(?:refund|reimbursement) (?:has been|was|is|will be) (?:now |already )?(?:arranged|initiated|sent|scheduled|credited|authorized|authorised|on (?:its|the) way|in progress|being processed)\b",
+                r"\b(?:have|has|had|was|were|will|shall|'ve|'ll) (?:already )?(?:(?:been|be) )?(?:fully |partially )?(?:refunded|reimbursed)\b",
+                r"\b(?:we|i|you)(?:'ve|'ll|'re| have| will| already)? (?:already )?(?:refunded|reimbursed|refund(?:ed)? you|arranged (?:your |a |the )?refund)\b",
+                r"\byou'll (?:receive|get) (?:a |your |the )?(?:refund|reimbursement)\b",
+
                 r"\b(?:i|we)(?:'ve| have| am| are)? (?:already )?(?:escalated|escalating|forwarded|forwarding|notified|contacted|sent|referred|filed)\b",
                 r"\b(?:case|request|issue|incident|ticket|report) (?:was|has been|is being) (?:escalated|forwarded|filed|sent|referred|routed|raised|passed)\b",
                 r"\b(?:i|we)(?:'ve|'m|'re| have| am| are)? (?:already |now )?(?:referring|raised|raising|routed|routing|passed|passing|handed|handing|transferred|transferring|reported|reporting) (?:this|it|your|the (?:case|issue|matter|request|report|problem))\b",
@@ -174,6 +173,8 @@ def check_proposal(proposal, evidence, declared=True):
             # Compare money with the same invoice, never an unrelated payment.
             mentioned = set(re.findall(r"\b(?:INV-[a-z0-9]+|in_[a-z0-9]+)\b", clause, re.I))
             scoped = [p for p in payments if not mentioned or p["invoice"].upper() in {v.upper() for v in mentioned}]
+            for match in WORD_AMOUNT.finditer(clause):
+                fail("payment", field, match[0], ["ACCOUNT"], "Use a numeric amount and currency so the payment can be checked.")
             for match in MONEY.finditer(clause):
                 currency, amount = money_value(match)
                 valid = {(p["currency"], Decimal(str(p["amount"]))) for p in scoped}

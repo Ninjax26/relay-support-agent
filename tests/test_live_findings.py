@@ -172,6 +172,30 @@ class GuestRetention:
         accounts.start_guest()
         self.assertEqual((self.rows("runs"), self.rows("users")), (0, 1))
 
+    def test_google_display_name_does_not_set_guest_role(self):
+        accounts, _ = self.workspace()
+        token = accounts.sign_in_with_google("synthetic-subject", "guest-Jules")
+        user = accounts.identify(token)
+        self.assertFalse(user["guest"])
+        self.assertEqual(user["username"], "guest-Jules")
+        accounts.logout(token)
+        self.assertEqual(accounts.purge_expired_guests(), 0)
+        self.assertEqual(accounts.identify(accounts.sign_in_with_google("synthetic-subject", "Jules"))["id"], user["id"])
+
+    def test_busy_guest_does_not_consume_cleanup_limit(self):
+        accounts, _ = self.workspace()
+        tokens = [accounts.start_guest() for _ in range(2)]
+        users = [accounts.identify(t)["id"] for t in tokens]
+        busy = min(users)
+        self.store.enqueue({"account_id": "acct_demo", "mode": "demo", "message": "Help"}, "busy", user_id=busy)
+        self.store.claim("worker")
+        for token in tokens:
+            accounts.logout(token)
+        self.assertEqual(accounts.purge_expired_guests(limit=1), 1)
+        with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT id FROM users").fetchall(), [(busy,)])
+        self.assertEqual(self.rows("runs"), 1)
+
     def test_running_work_is_left_for_the_next_pass(self):
         accounts, runtime = self.workspace()
         token = accounts.start_guest()

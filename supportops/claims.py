@@ -23,10 +23,29 @@ CLAIM_TYPES = {
     "incident_id": "subject: api or exports; value: incident ID, e.g. 'INC-042'",
 }
 MAX_CLAIMS = 20
-_CODES = r"USD|EUR|GBP|INR|CAD|AUD|JPY|CHF|CNY"
-_SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP", "₹": "INR"}
+# Shared between typed claims, generated replies and reviewer edits.
+_CODES = ("USD EUR GBP INR CAD AUD JPY CHF CNY SGD NZD HKD MXN BRL SEK NOK DKK PLN "
+          "AED SAR ZAR KRW TWD THB MYR IDR PHP VND ILS PKR BDT LKR NPR RUB EGP "
+          "QAR KWD BHD OMR NGN KES CZK HUF RON COP CLP ARS UAH ISK").split()
+_NAMES = {
+    "us dollar": "USD", "u.s. dollar": "USD", "dollar": "USD",
+    "canadian dollar": "CAD", "australian dollar": "AUD", "singapore dollar": "SGD",
+    "new zealand dollar": "NZD", "hong kong dollar": "HKD", "euro": "EUR",
+    "british pound": "GBP", "pound": "GBP", "indian rupee": "INR", "rupee": "INR",
+    "yen": "JPY", "yuan": "CNY", "swiss franc": "CHF", "dirham": "AED",
+}
+_SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP", "₹": "INR", "¥": "JPY",
+            "US$": "USD", "CA$": "CAD", "AU$": "AUD", "S$": "SGD"}
+_CURRENCY = "|".join(_CODES + ["(?-i:TRY|PEN)"] + [re.escape(k).replace(r"\ ", r"\s+") + "s?" for k in _NAMES])
+_SIGNS = "|".join(map(re.escape, sorted(_SYMBOLS, key=len, reverse=True)))
 _AMOUNT = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-MONEY = re.compile(rf"(?:\b({_CODES})|([{''.join(_SYMBOLS)}]))\s*({_AMOUNT})\b|(?<![\w.,-])({_AMOUNT})\s*({_CODES})\b", re.I)
+MONEY = re.compile(rf"(?:\b({_CURRENCY})|({_SIGNS}))\s*({_AMOUNT})\b"
+                   rf"|(?<![\w.,-])({_AMOUNT})\s*({_CURRENCY})\b", re.I)
+# Request digits instead of guessing a numeric value from prose.
+WORD_AMOUNT = re.compile(
+    r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
+    r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|"
+    rf"ninety|hundred|thousand|million|billion)[\s-]+(?:{_CURRENCY})\b", re.I)
 REGION = re.compile(r"\b[a-z]{2}(?:-[a-z]+)+-\d+\b", re.I)
 INCIDENT = re.compile(r"\bINC-[a-z0-9]+\b", re.I)
 PLAN = re.compile(r"\b(?:(?:your|the|current)\s+(?:account\s+)?plan\s+is|(?:is|are)\s+on\s+the)\s+(Basic|Pro|Business)\b", re.I)
@@ -60,7 +79,12 @@ def money(text):
     match = MONEY.fullmatch(text.strip())
     if not match:
         return None
-    currency = _SYMBOLS[match[2]] if match[2] else (match[1] or match[5]).upper()
+    return money_value(match)
+
+
+def money_value(match):
+    unit = " ".join((match[1] or match[2] or match[5]).lower().split())
+    currency = _SYMBOLS.get(unit.upper()) or _NAMES.get(unit.removesuffix("s"), unit.upper())
     try:
         return currency, Decimal((match[3] or match[4]).replace(",", ""))
     except InvalidOperation:

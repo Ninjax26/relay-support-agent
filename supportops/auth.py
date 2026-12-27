@@ -138,7 +138,13 @@ class Accounts:
             guests = db.execute(
                 """SELECT id FROM users WHERE username LIKE ? AND password_hash=''
                    AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.user_id=users.id AND expires>?)
-                   LIMIT ?""", (GUEST_PREFIX + "%", now, limit)).fetchall()
+                   AND NOT EXISTS (
+                       SELECT 1 FROM run_owners o
+                       LEFT JOIN jobs j ON j.run_id=o.run_id
+                       LEFT JOIN ticket_deliveries d ON d.run_id=o.run_id
+                       WHERE o.user_id=users.id AND ((j.state='running' AND j.lease_until>=?)
+                            OR (d.state='sending' AND d.lease_until>=?)))
+                   ORDER BY users.id LIMIT ?""", (GUEST_PREFIX + "%", now, now, now, limit)).fetchall()
             for (user_id,) in guests:
                 if self.store.delete_workspace(db, user_id):
                     db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
@@ -192,7 +198,7 @@ class Accounts:
             return None
         with self.store.connect() as db:
             row = db.execute(
-                """SELECT users.id,COALESCE(google_identities.display_name,users.username)
+                """SELECT users.id,COALESCE(google_identities.display_name,users.username),users.username
                    FROM sessions JOIN users ON users.id=sessions.user_id
                    LEFT JOIN google_identities ON google_identities.user_id=users.id
                    WHERE token=? AND expires>?""",
@@ -200,7 +206,7 @@ class Accounts:
             ).fetchone()
         if not row:
             return None
-        guest = row[1].startswith(GUEST_PREFIX)
+        guest = row[2].startswith(GUEST_PREFIX)
         return {"id": row[0], "username": "Guest" if guest else row[1], "guest": guest}
 
     def logout(self, token):

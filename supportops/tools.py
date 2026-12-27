@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 from .retrieval import Retriever, configured_mode, tokens
-from .verification import check_proposal, check_reply, CHECKS, LIMITATION
+from .verification import review_findings, CHECKS, LIMITATION
 from . import claims as structured_claims
 from .safety import scan, scan_policies
 from .connectors.stripe_sandbox import configured_invoices, invoice_evidence, StripeEvidenceError
@@ -107,8 +107,7 @@ class Tools:
                 expected = "billing_review" if invoice["billing_outcome"] == "duplicate" else "support_review"
                 if action != expected:
                     issues.append(f"Propose {expected} for the observed Stripe Sandbox payment pattern.")
-        findings = check_proposal(proposal, {ref: self.evidence[ref] for ref in refs if ref in self.evidence})
-        findings.extend(check_reply(proposal))
+        findings = review_findings(proposal, {ref: self.evidence[ref] for ref in refs if ref in self.evidence})
         issues.extend(finding["message"] for finding in findings)
         summary = proposal["summary"]
         if action == "support_review" and "export" in summary.lower():

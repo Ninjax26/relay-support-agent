@@ -94,6 +94,25 @@ class HostedAuditTests(unittest.TestCase):
         ready = self.case.post(path + "/process", {}).get_json()
         return path + "/decision", ready
 
+    def test_final_review_rechecks_money_refunds_and_wording_before_delivery(self):
+        url, run = self.billing_draft()
+        store = self.case.runtime.store
+        for text in ("You paid 75 dollars.", "You paid 75 euros.", "You paid 75 SGD.",
+                     "You paid 49 Canadian dollars.", "Your payment was seventy-five dollars.",
+                     "A refund has been arranged.", "The customer has been refunded.",
+                     "Your refund is on its way.", "We’ve refunded your payment.",
+                     "You'll receive a refund.", "I have requested more details from the user.",
+                     "Requesting clarification on your issue."):
+            with self.subTest(text=text):
+                response = self.case.post(url, {"decision": "approve", "edited_summary": text})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(store.get(run["id"])["status"], "awaiting_approval")
+                self.assertEqual(store.metrics()["tickets"], 0)
+                self.assertEqual(store.metrics()["ticket_deliveries"], {})
+        valid = self.case.post(url, {"decision": "approve", "edited_summary":
+                              "A payment of 49 US dollars is recorded. No refund has been arranged. I recommend review."})
+        self.assertEqual(valid.get_json()["ticket_delivery"]["state"], "delivered")
+
     def test_edited_money_checked_before_any_ticket_is_saved(self):
         url, run = self.billing_draft()
         store = self.case.runtime.store

@@ -12,6 +12,16 @@ def claim(kind, value, subject=""):
 
 
 class ClaimTests(unittest.TestCase):
+    def test_money_words_and_refund_status_in_agent_reply(self):
+        tools = self.prepared()
+        valid = [claim("payment_amount", "USD 49", "INV-204")]
+        self.assertTrue(self.verify(tools, "You paid 49 dollars.", valid)["passed"])
+        self.assertTrue(self.verify(tools, "Try 2 steps. You paid 49 dollars.", valid)["passed"])
+        for text in ("You paid 49 dollars.", "You paid 75 SGD.", "Your refund is on its way.",
+                     "Your payment has been refunded.", "A refund has been arranged."):
+            with self.subTest(text=text):
+                self.assertFalse(self.verify(tools, text, [])["passed"])
+
     def prepared(self, account="acct_demo"):
         tools = Tools(account, require_claims=True)
         tools.call("update_plan", PLAN)
