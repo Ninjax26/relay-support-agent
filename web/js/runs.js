@@ -114,6 +114,7 @@ export async function pollWatch(id) {
   const generation=++state.watchGeneration;
   let version=null;
   let failures=0;
+  let wait=250;
   rememberRun(id);
   while(generation===state.watchGeneration) {
     try {
@@ -122,7 +123,7 @@ export async function pollWatch(id) {
       failures=0;
       processRun(run);
       processDelivery(run);
-      if(version!==run.version || version===null) { render(run); version=run.version; }
+      if(version!==run.version || version===null) { render(run); version=run.version; wait=250; }
       if(!active(run) && !delivering(run)) {
         feedback(run.status==='cancelled'?'Investigation cancelled. No review ticket was created.':run.error || (run.ticket_delivery?.state==='failed'?'Ticket delivery failed. Approval is saved; retry delivery below.':['approved','rejected'].includes(run.status)?'Review decision saved.':'Investigation saved. Review the evidence before approving.'),!!run.error || run.ticket_delivery?.state==='failed');
         await history();
@@ -133,7 +134,10 @@ export async function pollWatch(id) {
     } catch(error) {
       if(++failures>=5) { feedback('Progress connection lost. The job may still be running. Select it from history or refresh to reconnect.',true); return; }
     }
-    await new Promise(resolve=>setTimeout(resolve,document.hidden?5000:1500));
+    // Look again as soon as this page's own worker request ends; otherwise back off to 1.5 seconds.
+    const pause=new Promise(resolve=>setTimeout(resolve,document.hidden?5000:wait));
+    await (activeRequests.has(id) ? Promise.race([pause,activeRequests.get(id)]) : pause);
+    wait=Math.min(1500,wait*2);
   }
 }
 export async function watch(id) {

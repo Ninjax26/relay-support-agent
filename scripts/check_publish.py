@@ -10,6 +10,8 @@ GOOGLE_BUTTON = "web/google-sign-in.png"
 GOOGLE_BUTTON_SHA256 = "e0ae40808909fab9092b6ecbe7aa2d8e039ed62308fae7bf512c664c060befa2"
 DEMO_GIF = "web/relay-demo.gif"
 DEMO_GIF_SHA256 = "d61d7dfb16a4269092b9db2ac3b950ebf491eb7e0f3e6dc7bd33fae9782ac55c"
+PREVIEW = "web/relay-preview.png"
+PREVIEW_SHA256 = "0d4aa82c385170fbf30c04763db24272873e5198845e9996a4a3ed0bb7495ee3"
 FONT = "web/fonts/schibsted-grotesk.woff2"  # SIL Open Font License, see web/fonts/OFL.txt
 FONT_SHA256 = "c3d28e415a65f0111b8450ec71ee2873b772c9f308b434c6238e6c5475399f70"
 ROOT_FILES = {"README.md", ".gitignore", ".env.example", "server.py", "run_live.py", "evals.py", "app.py", "requirements.txt", "vercel.json", ".vercelignore", "ruff.toml"}
@@ -29,7 +31,7 @@ PATTERNS = {
 
 def allowed(path):
     p = Path(path)
-    if path in ROOT_FILES or path in {".github/workflows/ci.yml", ".github/workflows/recover.yml", GOOGLE_BUTTON, DEMO_GIF, FONT, "web/fonts/OFL.txt"}:
+    if path in ROOT_FILES or path in {".github/workflows/ci.yml", ".github/workflows/recover.yml", GOOGLE_BUTTON, DEMO_GIF, FONT, PREVIEW, "web/fonts/OFL.txt"}:
         return True
     if path in {"integrations/zendesk/manifest.json", "integrations/zendesk/assets/sidebar.html",
                 "integrations/zendesk/assets/sidebar.js", "integrations/zendesk/translations/en.json"}:
@@ -46,7 +48,7 @@ def allowed(path):
     return ((directory in {"supportops", "tests", "scripts"} and p.suffix == ".py")
             or (directory == "docs" and name in DOCS)
             or (directory == "data" and name in {"accounts.json", "knowledge.json", "services.json", "evaluation_cases.json", "retrieval_cases.json", "groundedness_cases.json", "injection_dev.json", "injection_heldout.json"})
-            or (directory == "web" and name in {"index.html", "styles.css", "app.js", "demo.js", "favicon.svg", "theme.js"}))
+            or (directory == "web" and name in {"index.html", "styles.css", "app.js", "demo.js", "favicon.svg", "theme.js", "saved-runs.json", "robots.txt"}))
 
 
 def inspect(path, content):
@@ -54,6 +56,8 @@ def inspect(path, content):
         return [] if hashlib.sha256(content).hexdigest() == GOOGLE_BUTTON_SHA256 else ["unexpected Google sign-in artwork"]
     if path == FONT:
         return [] if hashlib.sha256(content).hexdigest() == FONT_SHA256 else ["unexpected font file"]
+    if path == PREVIEW:
+        return [] if hashlib.sha256(content).hexdigest() == PREVIEW_SHA256 else ["unexpected preview image"]
     if path == DEMO_GIF:
         return [] if hashlib.sha256(content).hexdigest() == DEMO_GIF_SHA256 else ["unexpected demo recording"]
     problems = []

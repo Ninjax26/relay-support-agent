@@ -47,7 +47,7 @@ flowchart LR
 | Live Gemini 3.1 Flash-Lite, [Bitext](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset) external test | 22/24 correct routes (91.7%) · 21/24 passed all automatic checks (87.5%) | Separate sample held out from tuning. Five intents mapped to three Relay queues. Both routing errors involved refunds. |
 | Live Gemini 3.1 Flash-Lite, targeted retry on `23f12d5` | 4/4 completed · 4/4 correct routes · 4/4 passed all checks | Only the four previously unfinished cases were retried. The 41-case score above stays unchanged. |
 | AI review of the first 18 Bitext replies | 10/18 supported · 9/18 useful · 7/18 both | Codex checked factual claims against cited evidence and looked for actionable next steps. Some replies promised a review before approval. Human validation remains open. |
-| Tests | Python unit tests · 26 browser checks in Chromium, Firefox and WebKit | Run in CI on every push, with PostgreSQL 18 |
+| Tests | Python unit tests · 28 browser checks in Chromium, Firefox and WebKit | Run in CI on every push, with PostgreSQL 18 |
 
 ### Live Gemini baseline
 

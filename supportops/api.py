@@ -5,6 +5,7 @@ registers them as native URL rules; the local stdlib server matches them with
 `match()`. Both adapters build a `Request`, call `RelayAPI.handle`, and write
 the returned `Response`, so security checks and status codes stay identical.
 """
+import hashlib
 import json
 import os
 import re
@@ -37,6 +38,9 @@ ASSETS = {
     "/demo.js": ("demo.js", "text/javascript; charset=utf-8"),
     "/google-sign-in.png": ("google-sign-in.png", "image/png"),
     "/relay-demo.gif": ("relay-demo.gif", "image/gif"),
+    "/relay-preview.png": ("relay-preview.png", "image/png"),
+    "/saved-runs.json": ("saved-runs.json", "application/json; charset=utf-8"),
+    "/robots.txt": ("robots.txt", "text/plain; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/fonts/schibsted-grotesk.woff2": ("fonts/schibsted-grotesk.woff2", "font/woff2"),
     "/fonts/OFL.txt": ("fonts/OFL.txt", "text/plain; charset=utf-8"),
@@ -44,6 +48,26 @@ ASSETS = {
     **{f"/js/{path.name}": (f"js/{path.name}", "text/javascript; charset=utf-8")
        for path in sorted((WEB / "js").glob("*.js"))},
 }
+# Scripts, styles and saved runs are also served under a path that changes with their content, so
+# browsers and the CDN can keep them. Relative module imports stay inside the same version.
+# The version is read at startup: restart the server after editing files in web/.
+VERSIONED = {path: asset for path, asset in ASSETS.items() if path.endswith((".js", ".css", ".json"))}
+WEB_VERSION = hashlib.sha256(b"".join(path.encode() + (WEB / file).read_bytes()
+                                      for path, (file, _) in sorted(VERSIONED.items()))).hexdigest()[:12]
+STATIC = f"/static/{WEB_VERSION}"
+ASSETS.update({STATIC + path: asset for path, asset in VERSIONED.items()})
+IMMUTABLE = "public, max-age=31536000, s-maxage=31536000, immutable"
+CACHED_TYPES = {"font/woff2": 604800, "image/gif": 86400, "image/png": 86400, "image/svg+xml": 86400}
+
+
+def versioned_page(page, origin=""):
+    """Point an HTML page at the versioned files, and fetch every module up front instead of one by one."""
+    for path in VERSIONED:
+        page = page.replace(f'src="{path}"', f'src="{STATIC}{path}"').replace(f'href="{path}"', f'href="{STATIC}{path}"')
+    preloads = "".join(f'<link rel="modulepreload" href="{STATIC}{path}">' for path in VERSIONED if path.startswith("/js/"))
+    return page.replace("<!--modules-->", preloads).replace("{{origin}}", origin)
+
+
 # (method, rule, handler, public). Public routes run before the sign-in gate.
 ROUTES = [
     *[("GET", path, "asset", True) for path in ASSETS],
@@ -232,16 +256,21 @@ class RelayAPI:
     # ---- public GET routes ---------------------------------------------
     def asset(self, req, user):
         file, content_type = ASSETS[req.path]
-        response = Response(200, (WEB / file).read_bytes(), content_type)
-        if content_type == "font/woff2":
-            # Fetching the font again on every page view would make the text reflow.
-            response.headers["Cache-Control"] = "public, max-age=604800"
+        body = (WEB / file).read_bytes()
+        if req.path == "/":
+            body = versioned_page(body.decode(), self.rt.public_origin or "").encode()
+        response = Response(200, body, content_type)
+        if req.path.startswith("/static/"):
+            response.headers["Cache-Control"] = IMMUTABLE
+        elif content_type in CACHED_TYPES:
+            response.headers["Cache-Control"] = f"public, max-age={CACHED_TYPES[content_type]}"
         return response
 
     def demo_page(self, req, user):
         from .demo import invoice_demo
         page = invoice_demo()
-        return Response(200, page if isinstance(page, bytes) else page.encode(), "text/html; charset=utf-8")
+        page = page.decode() if isinstance(page, bytes) else page
+        return Response(200, versioned_page(page).encode(), "text/html; charset=utf-8")
 
     def hosted_health(self):
         try:

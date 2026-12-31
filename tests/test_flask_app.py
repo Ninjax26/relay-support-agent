@@ -58,6 +58,32 @@ class FlaskAppTests(unittest.TestCase):
         self.assertTrue(inspect("web/fonts/schibsted-grotesk.woff2", b"unreviewed"))
         self.assertIn("no-store", self.client.get("/styles.css", headers=self.headers).headers["Cache-Control"])
 
+    def test_page_uses_versioned_files_that_can_be_cached(self):
+        from supportops.api import STATIC
+        page = self.client.get("/", headers=self.headers)
+        self.assertIn("no-store", page.headers["Cache-Control"])
+        html = page.get_data(as_text=True)
+        for path in ("/app.js", "/styles.css", "/theme.js", "/js/render.js"):
+            self.assertIn(f'"{STATIC}{path}"', html)
+            response = self.client.get(STATIC + path, headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("immutable", response.headers["Cache-Control"])
+            self.assertEqual(response.data, self.client.get(path, headers=self.headers).data)
+        self.assertNotIn("<!--modules-->", html)
+        self.assertIn(STATIC + "/demo.js", self.client.get("/demo", headers=self.headers).get_data(as_text=True))
+        self.assertEqual(self.client.get("/static/000000000000/app.js", headers=self.headers).status_code, 401)
+
+    def test_link_preview_uses_absolute_addresses(self):
+        from scripts.check_publish import inspect
+        html = self.client.get("/", headers=self.headers).get_data(as_text=True)
+        self.assertNotIn("{{origin}}", html)
+        self.assertRegex(html, r'property="og:image" content="https://[^"/]+/relay-preview.png"')
+        image = self.client.get("/relay-preview.png", headers=self.headers)
+        self.assertEqual((image.status_code, image.mimetype), (200, "image/png"))
+        self.assertEqual(inspect("web/relay-preview.png", image.data), [])
+        self.assertTrue(inspect("web/relay-preview.png", b"unreviewed"))
+        self.assertEqual(self.client.get("/robots.txt", headers=self.headers).status_code, 200)
+
     def test_host_origin_and_auth_checks(self):
         self.assertEqual(self.client.get("/", headers={"Host": "evil.example"}).status_code, 400)
         self.assertEqual(self.client.get("/api/runs", headers=self.headers).status_code, 401)

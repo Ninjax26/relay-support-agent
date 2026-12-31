@@ -2,7 +2,11 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Relay, a support agent that shows its evidence</title>
 <meta name="description" content="Relay investigates support cases, checks its draft reply against account records and policies, and waits for a person to approve.">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin><script src="/theme.js"></script><link rel="stylesheet" href="/styles.css"><script type="module" src="/app.js"></script></head>
+<meta property="og:type" content="website"><meta property="og:site_name" content="Relay"><meta property="og:title" content="Relay, a support agent that shows its evidence">
+<meta property="og:description" content="It drafts the reply, checks each fact against the records, and waits for a person to approve. Try it as a guest."><meta property="og:url" content="{{origin}}/">
+<meta property="og:image" content="{{origin}}/relay-preview.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A support reply with its checked facts highlighted, next to the matching payment records">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin><script src="/theme.js"></script><link rel="stylesheet" href="/styles.css"><!--modules--><script type="module" src="/app.js"></script></head>
 <body>
 <section id="auth" class="auth-screen" role="main" hidden aria-labelledby="auth-title">
   <div class="auth-pitch">
@@ -84,6 +88,7 @@
         <input type="checkbox" id="use-policies" checked> Use my workspace policies
       </label>
       <div class="submit-row"><button class="primary" id="run" type="submit">Investigate</button><p id="message-hint" class="field-hint">Leave out passwords and personal data. <span class="keys"><kbd>Ctrl</kbd> or <kbd>⌘</kbd> with <kbd>Enter</kbd> also starts it.</span></p></div></form>
+      <section id="saved-runs" class="saved-runs" aria-labelledby="saved-title" hidden><h2 id="saved-title">See the real AI at work</h2><p id="saved-lead" class="muted"></p><ul id="saved-list"></ul></section>
       <details id="policy-library" class="policy-library" hidden>
         <summary>Workspace policies <span id="policy-count"></span></summary>
         <p class="muted">Upload a text or Markdown file, or paste a policy below. Live AI sends matching policy text to Gemini. Demo mode shows the matching citation with its scripted reply.</p>
@@ -115,6 +120,7 @@
       <header class="case-head">
         <div class="case-title"><h1 id="case-account" tabindex="-1"></h1><span id="result-state" class="pill"></span></div>
         <p id="run-context" class="customer-message"></p>
+        <p id="saved-note" class="saved-note" hidden></p>
         <p id="result-meta" class="result-meta"></p>
         <ol id="pipeline" class="pipeline" aria-label="Investigation stages"></ol>
         <p id="run-progress" role="status" hidden></p>

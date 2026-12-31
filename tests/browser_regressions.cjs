@@ -224,6 +224,39 @@ const check = (name, fn) => results.push([name, fn]);
     assert.equal(await p.locator('#approve').isVisible(), true);
   });
 
+  check('A recorded AI run can be read but not approved', async () => {
+    await open(outage);
+    await compose();
+    assert.equal(await p.locator('#saved-list button').count(), 4);
+    await p.locator('#saved-list button').first().click();
+    assert.equal(await p.locator('#result-state').textContent(), 'Recorded AI run');
+    assert.match(await p.locator('#result-meta').innerText(), /Gemini 3.1 Flash-Lite/);
+    assert.equal(await p.locator('#approve').isVisible(), false);
+    assert.ok(await p.locator('#answer mark').count() > 0);
+    assert.equal(await p.locator('#trace details').count(), 10);
+    assert.match(await p.locator('#run-cost').innerText(), /\$0\.0\d+/);
+    await accessible();
+    for (const key of ['a', 'r', 'e']) await p.keyboard.press(key);
+    assert.equal(await p.locator('#confirm').evaluate(d => d.open), false);
+    // Refreshing the queue must not ask the server for a case it does not have.
+    await p.locator('#refresh').click();
+    await p.waitForTimeout(600);
+    assert.equal(await p.locator('#result-state').textContent(), 'Recorded AI run');
+    assert.equal(await p.locator('#toasts .toast-error').count(), 0);
+    await open(outage);
+    assert.equal(await p.locator('#saved-note').isVisible(), false);
+    assert.equal(await p.locator('#approve').isVisible(), true);
+  });
+
+  check('A finished case appears without waiting for the slow poll', async () => {
+    await compose();
+    await p.locator('#message').fill('Timing check for API timeouts');
+    const started = Date.now();
+    await p.locator('#run').click();
+    await wait(() => document.querySelector('#run-context').textContent.startsWith('Timing check') && document.querySelector('#result-state').textContent === 'Needs review');
+    assert.ok(Date.now() - started < 1200, 'took ' + (Date.now() - started) + ' ms');
+  });
+
   check('The case list opens and closes on a phone', async () => {
     await p.setViewportSize({width: 390, height: 800});
     try {
