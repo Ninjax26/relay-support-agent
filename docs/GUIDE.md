@@ -48,6 +48,8 @@ Open **http://127.0.0.1:8000**, pick a scenario, and select **Investigate**. Ins
 - **Editing:** reviewer edits show a live word-level diff against the agent draft; approved cases keep the comparison.
 - **Keyboard:** <kbd>⌘/Ctrl K</kbd> opens a command palette for cases, scenarios and actions. <kbd>J</kbd>/<kbd>K</kbd> move through the queue, <kbd>E</kbd> edits, <kbd>A</kbd>/<kbd>R</kbd> approve or reject after confirmation, <kbd>C</kbd> copies the reply, <kbd>T</kbd> changes theme and <kbd>?</kbd> lists all shortcuts.
 - **Sharing:** copy the reply or download a Markdown case report or the full JSON.
+- **Recorded AI runs:** four read-only Gemini runs (`web/saved-runs.json`) that anyone can open without a key, including one weak answer. They were chosen from the 41-case run on commit `02ec61c`, so they show how it works, not how often it succeeds.
+- **Editing `web/`:** restart the server afterwards. Scripts and styles are served under a path built from their content at startup, so browsers can cache them.
 - **Themes:** light, dark or system, remembered per browser.
 
 ## Hosted workspaces

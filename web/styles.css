@@ -76,7 +76,7 @@ textarea{display:block;resize:vertical;line-height:1.6}
 .pill{display:inline-block;border-radius:4px;padding:2px 8px;font-size:13px;font-weight:600;line-height:1.45;white-space:nowrap;background:var(--sunken);color:var(--text)}
 .pill-awaiting_approval{background:var(--review-bg);color:var(--review)}
 .pill-approved{background:var(--ok-bg);color:var(--ok)}
-.pill-running,.pill-queued{background:var(--info-bg);color:var(--info)}
+.pill-running,.pill-queued,.pill-saved{background:var(--info-bg);color:var(--info)}
 .pill-failed,.pill-interrupted,.pill-delivery_failed{background:var(--danger-bg);color:var(--danger)}
 .skip{position:absolute;inset-block-start:-100px;z-index:5;background:var(--primary);color:var(--on-primary);padding:12px}
 .skip:focus{inset-block-start:0}
@@ -138,12 +138,21 @@ main[data-view=case] .compose-view,main[data-view=compose] .case-view{display:no
 .scenarios>div{display:flex;flex-wrap:wrap;gap:8px}
 .scenarios button{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 14px;min-height:44px}
 .scenarios button:hover{border-color:var(--primary)}
+.saved-runs{margin-block-start:32px;border-block-start:1px solid var(--line);padding-block-start:20px}
+.saved-runs .muted{font-size:14px;margin-block-start:4px}
+.saved-runs ul{list-style:none;margin:8px 0 0;padding:0}
+.saved-runs li+li{border-block-start:1px solid var(--line)}
+.saved-runs button{display:grid;gap:2px;width:100%;text-align:start;background:none;border:0;border-radius:4px;padding:12px 0}
+.saved-runs button strong{font-weight:600;color:var(--link)}
+.saved-runs button:hover strong{text-decoration:underline;text-underline-offset:3px}
+.saved-runs button span{color:var(--muted);font-size:14px;max-width:66ch}
+.saved-note{margin-block-start:12px;background:var(--selected);border-radius:6px;padding:10px 14px;max-width:68ch}
 #investigate-form{display:grid;gap:20px}
 .field-row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .submit-row{display:flex;align-items:center;gap:20px}
 .submit-row .primary{min-width:150px}
 .policy-choice{display:flex;align-items:center;gap:10px;font-weight:400;margin:0}
-.policy-library,#workspace-info{border-block-start:1px solid var(--line);margin-block-start:32px;padding-block-start:14px}
+.policy-library,#workspace-info{border-block-start:1px solid var(--line);margin-block-start:20px;padding-block-start:14px}
 #workspace-info{margin-block-start:14px}
 summary{font-weight:550;overflow-wrap:anywhere}
 .policy-library form{display:grid;gap:6px;margin-block:16px}

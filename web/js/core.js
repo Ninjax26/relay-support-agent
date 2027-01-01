@@ -41,7 +41,7 @@ export function feedback(text, error=false) {
   if (error) import('./ui.js').then(ui => ui.toast(text, 'error'));
 }
 export function element(tag, text, className) { const node=document.createElement(tag); if(text!==undefined) node.textContent=text; if(className) node.className=className; return node; }
-const STATUS_LABELS = {awaiting_approval: 'Needs review', delivery_failed: 'Delivery failed'};
+const STATUS_LABELS = {awaiting_approval: 'Needs review', delivery_failed: 'Delivery failed', saved: 'Recorded AI run'};
 export function statusLabel(status) {
   return STATUS_LABELS[status] || status.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
 }

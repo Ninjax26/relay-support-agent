@@ -2,6 +2,7 @@ import { updateBillingSource } from './actions.js';
 import { $, api, element, feedback, recallRun, state } from './core.js';
 import { loadPolicies } from './policies.js';
 import { startGuest } from './auth.js';
+import { loadSaved } from './saved.js';
 import { history, openCase } from './runs.js';
 
 export async function initialize() {
@@ -44,6 +45,7 @@ export async function initialize() {
     if (session.user.guest) $('workspace-info').hidden = true;
     loadPolicies().catch(error => {$('policy-status').textContent = error.message;});
   }
+  loadSaved().catch(() => { /* The recordings are extra; the workspace works without them. */ });
   const config = await api('/api/config');
   state.requestWorker = config.request_worker;
   state.pricing = config.pricing || null;

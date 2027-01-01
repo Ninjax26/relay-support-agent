@@ -19,6 +19,7 @@ from supportops.jobs import JobRunner
 from supportops.recovery import recover
 from supportops.store import Store
 from supportops.tools import Tools
+from supportops.verification import check_reply
 
 
 class DemoRoutingTests(unittest.TestCase):
@@ -48,6 +49,41 @@ class DemoRoutingTests(unittest.TestCase):
     def test_denied_duplicate_is_not_reported_as_one(self):
         summary = investigate("I was not charged twice, I just want to change my billing email.", "acct_demo")["answer"]["summary"]
         self.assertNotIn("INV-204", summary)
+
+
+    def test_billing_replies_answer_the_question_that_was_asked(self):
+        def reply(message, account="acct_demo"):
+            return investigate(message, account)["answer"]["summary"]
+        self.assertIn("verify the duplicate charge", reply("I was charged twice"))
+        self.assertIn("verify the duplicate charge", reply("I want a refund"))
+        wrong = reply("The invoice total looks wrong")
+        self.assertIn("which amount you expected", wrong)
+        self.assertNotIn("duplicate", wrong)
+        self.assertIn("one settled USD 19 payment against INV-301", reply("My invoice says $19 but I expected a discount", "acct_basic"))
+        self.assertIn("could not find a settled payment", reply("Why was I charged?", "acct_locked"))
+        for message in ("Where can I download my invoice as a PDF?", "I need to update my credit card", "I want to change my plan to Business"):
+            self.assertIn("could not find a playbook", reply(message))
+        self.assertIn("Settings > Billing", reply("How do I cancel?"))
+        self.assertNotIn("INV-204", reply("How do I cancel?"))
+        self.assertIn("could not tell what you need", reply("hello"))
+
+    def test_open_questions_do_not_repeat_the_reply(self):
+        for message in ("My export failed", "The dashboard chart is strange", "The invoice total looks wrong", "I cannot login", "hello"):
+            run = investigate(message, "acct_demo")
+            self.assertTrue(run["plan"]["missing_information"], message)
+            for item in run["plan"]["missing_information"]:
+                self.assertNotIn(item, run["answer"]["summary"])
+
+
+class SavedRunTests(unittest.TestCase):
+    def test_recordings_are_real_model_runs_and_label_the_weak_one(self):
+        runs = json.loads((Path(__file__).resolve().parent.parent / "web/saved-runs.json").read_text())
+        self.assertEqual(len(runs), 4)
+        for run in runs:
+            self.assertEqual((run["status"], run["mode"], run["model"]), ("saved", "live", "gemini-3.1-flash-lite"))
+            self.assertTrue(set(run["answer"]["citations"]) <= {doc["id"] for doc in run["evidence"]})
+            weak = run["saved"]["title"] == "A weak answer"
+            self.assertEqual(bool(check_reply(run["answer"])), weak, run["id"])
 
 
 class PlaybookLookupTests(unittest.TestCase):

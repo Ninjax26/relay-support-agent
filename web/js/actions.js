@@ -132,7 +132,7 @@ export async function decide(decision, target = reviewTarget()) {
   finally { decisionsInFlight.delete(target.id); }
 }
 $('approve').onclick=()=>decide('approve', reviewTarget());$('reject').onclick=()=>decide('reject', reviewTarget());
-$('refresh').onclick=()=>{history().catch(error=>feedback(error.message,true));if(state.current)watch(state.current.id).catch(error=>feedback(error.message,true));};
+$('refresh').onclick=()=>{history().catch(error=>feedback(error.message,true));if(state.current && !state.current.saved)watch(state.current.id).catch(error=>feedback(error.message,true));};
 $('download').onclick=()=>{if(!state.current)return;const url=URL.createObjectURL(new Blob([JSON.stringify(state.current,null,2)],{type:'application/json'}));const link=element('a');link.href=url;link.download=`relay-${state.current.id}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('new-case').onclick = () => {
   setView('compose');

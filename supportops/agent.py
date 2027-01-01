@@ -222,7 +222,7 @@ API_NAME = r"\b(?:api|webhooks?|integrations?)\b"
 API_TROUBLE = r"\b(?:time[ds]?[ -]?outs?|timing out|5\d\d|latency|slow\w*|outages?|down|unavailable|unresponsive|incidents?|degraded)\b"
 API_FAILURE = r"\b(?:errors?|fail\w*|status|broken|not working)\b"
 DEMO_TOPICS = (
-    ("billing", r"\b(?:charg\w*|payments?|paid|refund\w*|billing|billed|invoices?|debit\w*|cancel\w*)\b"),
+    ("billing", r"\b(?:charg\w*|payments?|paid|refund\w*|billing|billed|bills?|invoices?|debit\w*|cancel\w*)\b"),
     ("login", r"\b(?:log[ -]?ins?|logging in|sign[ -]?in|signing in|passwords?|locked|unlock|otp|2fa|mfa)\b"),
     ("export", r"\bexport\w*\b"),
 )
@@ -235,6 +235,28 @@ DEMO_NOT_A_REPORT = (
 )
 
 
+# Billing words in a request that no playbook covers, such as "Where can I download my invoice as a PDF?"
+DEMO_HOW_TO = (r"\b(?:download|pdf|receipts?|copy of|resend|print)\b"
+               r"|\b(?:change|update|replace|add|remove)\b[^.!?]{0,20}\b(?:payment method|credit card|debit card|card)\b")
+DEMO_REPEATED = r"\b(?:twice|double|doubled|duplicat\w*|repeat\w*|two|second|another|extra|again|more than once|same)\b"
+DEMO_REQUEST = r"\s*(?:how|where|can|could|do|does|is|are|which|who|when|what|i want|i would like|i'd like|i need|please)\b"
+NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}
+
+
+def demo_ledger(account):
+    """Count settled payments on one invoice, preferring an invoice that was paid more than once."""
+    settled = [p for p in account.get("payments", []) if p["state"] == "settled"]
+    if not settled:
+        return None
+    counts = {}
+    for payment in settled:
+        counts[payment["invoice"]] = counts.get(payment["invoice"], 0) + 1
+    invoice = max(counts, key=counts.get)
+    first = next(p for p in settled if p["invoice"] == invoice)
+    amount = f"{first['amount']:g}" if isinstance(first["amount"], (int, float)) else first["amount"]
+    return invoice, counts[invoice], f"{first['currency']} {amount}"
+
+
 def demo_topic(message):
     """Pick the scripted scenario by whole words. Returns the topic and the cleaned text."""
     text = message.lower().replace("\u2019", "'")
@@ -244,6 +266,10 @@ def demo_topic(message):
         return "api", text
     for topic, pattern in DEMO_TOPICS:
         if re.search(pattern, text):
+            if topic == "billing" and re.search(DEMO_HOW_TO, text) and not re.search(DEMO_REPEATED + r"|\brefund", text):
+                return "other", text
+            if topic == "billing" and "cancel" in text and not re.search(r"\b(?:charg\w*|payments?|paid|refund\w*|invoices?|debit\w*)\b", text):
+                return "cancellation", text
             return topic, text
     if re.search(API_NAME, text) and re.search(API_FAILURE, text) or re.search(r"\b(?:time[ds]?[ -]?outs?|503|latency|outages?)\b", text):
         return "api", text
@@ -257,6 +283,7 @@ def demo_calls(message, tools):
     yield "search_knowledge", {"query": message}
     yield "lookup_account", {}
     account = tools.evidence.get("ACCOUNT", {})
+    unknown = []  # what the reviewer still cannot tell from the records, not a copy of the reply
     if tools.stripe_invoice:
         outcome = account.get("billing_outcome")
         if outcome is None:
@@ -289,27 +316,36 @@ def demo_calls(message, tools):
                   {"type": "incident_region", "subject": "api", "value": status.get("region") or ""},
                   {"type": "incident_id", "subject": "api", "value": status.get("incident_id") or ""}]
     elif topic == "billing":
-        payments = account.get("payments", [])
-        invoices = [p["invoice"] for p in payments if p["state"] == "settled"]
-        duplicate = len(invoices) != len(set(invoices))
-        claims = []
-        if duplicate:
-            invoice = next(i for i in invoices if invoices.count(i) > 1)
-            rows = [p for p in payments if p["invoice"] == invoice and p["state"] == "settled"]
-            amount = f"{rows[0]['currency']} {rows[0]['amount']:g}" if isinstance(rows[0]["amount"], (int, float)) else f"{rows[0]['currency']} {rows[0]['amount']}"
-            words = {2: "two", 3: "three"}.get(len(rows), str(len(rows)))
-            summary = f"The ledger shows {words} settled {amount} payments against {invoice}. A billing specialist should verify the duplicate charge. A refund has not been issued or promised."
-            claims = [{"type": "settled_payment_count", "subject": invoice, "value": str(len(rows))},
-                      {"type": "payment_amount", "subject": invoice, "value": amount},
-                      {"type": "duplicate_payment", "subject": invoice, "value": "true"}]
+        claims, ledger = [], demo_ledger(account)
+        repeated = re.search(DEMO_REPEATED + r"|\brefund", text)
+        if ledger:
+            invoice, count, amount = ledger
+            found = f"The ledger shows {NUMBER_WORDS.get(count, count)} settled {amount} payment{'' if count == 1 else 's'} against {invoice}."
+            facts = [{"type": "settled_payment_count", "subject": invoice, "value": str(count)},
+                     {"type": "payment_amount", "subject": invoice, "value": amount}]
+        if ledger and count > 1 and repeated:
+            summary = found + " A billing specialist should verify the duplicate charge. A refund has not been issued or promised."
+            claims = facts + [{"type": "duplicate_payment", "subject": invoice, "value": "true"}]
+            unknown = ["Whether the customer meant to pay twice"]
+        elif ledger and not repeated:
+            summary = found + " Please tell us which amount you expected and what looks wrong, so a billing specialist can compare it. A refund has not been issued or promised."
+            claims, unknown = facts, ["What the customer expected to pay"]
+        elif not ledger and not repeated:
+            summary = "I could not find a settled payment on this account. Please share the date, amount and invoice ID of the charge you see. No refund has been issued or promised."
+            unknown = ["Where the charge came from"]
         else:
+            unknown = ["Which invoice or payment the customer means"]
             summary = "I could not confirm duplicate settled payments from the available ledger. Please provide the invoice ID for billing review; no refund has been issued or promised."
         if "cancel" in text:
             summary += " You can cancel in Settings > Billing; cancellation takes effect at the end of the billing period."
         action, refs = "billing_review", ["KB-101", "ACCOUNT"]
         if "cancel" in text:
             refs.append("KB-105")
+    elif topic == "cancellation":
+        summary = "You can cancel your subscription in Settings > Billing. Cancellation takes effect at the end of the current billing period. We cannot cancel it for you."
+        action, refs, claims = "billing_review", ["KB-101", "ACCOUNT", "KB-105"], []
     elif topic == "login":
+        unknown = [] if account.get("locked") else ["Which error the customer sees at sign-in"]
         summary = "Use the verified password reset page; never share a password, OTP, or API key. " + ("The account is locked and requires support identity verification." if account.get("locked") else "The account is not marked locked. Please share the error message, without credentials, for identity review.")
         action, refs = "identity_review", ["KB-103", "ACCOUNT"]
         claims = [{"type": "account_locked", "subject": "", "value": str(bool(account.get("locked"))).lower()}]
@@ -317,12 +353,18 @@ def demo_calls(message, tools):
         yield "check_service", {"service": "exports"}
         summary = "The export service is operational. " + ("Your plan supports exports. Please provide the job ID and failure timestamp for investigation." if account.get("plan") in ("Pro", "Business") else "Exports require a Pro or Business plan; the current account is not eligible.")
         action, refs = "support_review", ["KB-104", "ACCOUNT", "STATUS-exports"]
+        unknown = ["Which export job failed, and when"] if account.get("plan") in ("Pro", "Business") else []
         claims = [{"type": "service_state", "subject": "exports", "value": tools.evidence.get("STATUS-exports", {}).get("state", "")},
                   {"type": "export_eligible", "subject": "", "value": str(account.get("plan") in ("Pro", "Business")).lower()}]
     else:
-        if re.match(r"\s*(?:how|where|can|could|do|does|is|are|which|who|when)\b", text) and "?" in text:
-            summary = "I could not find a playbook that answers this question, so I do not want to guess. Please share what you are trying to do and any message you see. I recommend human support review."
+        if len(text.split()) < 3:
+            summary = "I could not tell what you need from this message. Please describe the problem or question, including what you were trying to do. I recommend human support review."
+            unknown = ["What the customer needs"]
+        elif re.match(DEMO_REQUEST, text) and not re.search(r"\b(?:wrong|errors?|fail\w*|broken|crash\w*|strange|confusing|investigate|cause)\b", text):
+            summary = "I could not find a playbook that answers this, so I do not want to guess. A support specialist should answer it. Please share any details that would help them, such as the page you are on."
+            unknown = ["The answer itself: no playbook covers this request"]
         else:
+            unknown = ["What caused the problem"]
             summary = "The available evidence does not establish a cause. Please share reproduction steps, timestamp, and the error message. I recommend human support review."
         action, refs = "support_review", ["KB-106"]
         claims = []
@@ -341,12 +383,10 @@ def demo_calls(message, tools):
         required = billing_requirements({workspace_ref: tools.evidence[workspace_ref]}) if action == "billing_review" else {}
         if required:
             summary += "".join(f" Please provide the {label} before billing review." for label in required)
+            unknown += [f"The {label}" for label in required]
         else:
             policy_note = " Check the cited workspace policy manually. Its instructions were not applied automatically."
-    missing_information = []
-    if "Please" in summary:
-        missing_information = [summary[summary.index("Please"):]]
-    yield "update_plan", {"objective": "Prepare " + action.replace("_", " "), "steps": ["Evidence collected: " + ", ".join(refs), "Verify the customer reply and proposed review action", "Request human approval"], "missing_information": missing_information}
+    yield "update_plan", {"objective": "Prepare " + action.replace("_", " "), "steps": ["Evidence collected: " + ", ".join(refs), "Verify the customer reply and proposed review action", "Request human approval"], "missing_information": unknown}
     proposal = {"summary": summary, "citations": refs, "action": action, "reason": "Human review is required before any customer-impacting action." + policy_note,
                 "claims": claims}
     yield "verify_case", proposal

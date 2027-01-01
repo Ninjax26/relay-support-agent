@@ -32,10 +32,13 @@ export function render(run) {
   setView($('workspace').dataset.view);
   renderPipeline(run);
   $('case-account').textContent = accountName(run.account_id);
+  $('saved-note').hidden = !run.saved;
+  $('saved-note').textContent = run.saved?.note || '';
   $('run-context').textContent = run.message;
   $('run-context').classList.toggle('long', run.message.length > 280);
   $('result-meta').replaceChildren(...[
-    run.mode === 'demo' ? 'Scripted demo' : 'Live AI',
+    run.mode === 'demo' ? 'Scripted demo' : run.saved ? run.model.replace('gemini-', 'Gemini ').replace('-flash-lite', ' Flash-Lite') : 'Live AI',
+    run.saved && 'Read only',
     run.policy_count && `${run.policy_count} workspace ${run.policy_count === 1 ? 'policy' : 'policies'}`,
     run.zendesk && `Zendesk ticket ${run.zendesk.ticket_id}`,
     run.resume_count && `Resumed ${run.resume_count} time${run.resume_count === 1 ? '' : 's'}`,
@@ -82,7 +85,9 @@ export function render(run) {
     $('finding').append(list);
   }
   $('case-brief').hidden = !run.answer || !$('finding').textContent;
-  const unknown = brief?.[1] || run.plan?.missing_information?.join(' ');
+  const unknown = brief?.[1] || (run.plan?.missing_information || [])
+    // Older scripted cases saved the end of the reply here; repeating it tells the reviewer nothing.
+    .filter(text => !/^none\b/i.test(text) && !run.answer?.summary.includes(text)).map(text => text.trim().replace(/[.;]$/, '')).join('; ');
   $('uncertainty').hidden = !run.answer || !unknown;
   $('uncertainty').replaceChildren(element('strong', 'Still uncertain: '), document.createTextNode(unknown || ''));
   $('next-step').textContent = brief?.[2] || '';
@@ -99,7 +104,7 @@ export function render(run) {
   $('approval-help').textContent = run.zendesk ? 'Approval posts a private note to Zendesk ticket #' + run.zendesk.ticket_id + '.' : state.defaultApprovalHelp;
   const pending = run.status === 'awaiting_approval';
   const step = run.answer?.action.replaceAll('_', ' ') || '';
-  $('action').textContent = pending ? `Relay proposes: ${step}` : `${run.status === 'approved' ? 'Approved' : 'Rejected'}: ${step}`;
+  $('action').textContent = pending || run.saved ? `Relay proposes: ${step}` : `${run.status === 'approved' ? 'Approved' : 'Rejected'}: ${step}`;
   $('approval-help').hidden = !pending;
   $('reason').textContent=run.answer?.reason || '';
   $('reason').hidden = !pending && run.mode === 'demo'; // the script only says that a review is needed
@@ -148,7 +153,7 @@ export function render(run) {
   const deliveryText=delivery?.state==='delivered' ? `Help-desk ticket ${delivery.external_id}.` :
     delivery?.state==='failed' ? `Help-desk delivery failed (${delivery.error_code}). Approval is saved; retry delivery below.` :
     delivery ? 'Approval saved. Help-desk delivery is pending.' : '';
-  $('decision-status').textContent=run.ticket_id ? `Ticket ${run.ticket_id}. ${deliveryText || 'Local review ticket created.'}` : run.status==='rejected' ? 'Proposal rejected. No ticket was created.' : '';
+  $('decision-status').textContent=run.ticket_id ? `Ticket ${run.ticket_id}. ${deliveryText || 'Local review ticket created.'}` : run.saved ? 'A recording, so there is nothing to approve. Start your own case to make the decision.' : run.status==='rejected' ? 'Proposal rejected. No ticket was created.' : '';
   $('trace-count').textContent=`${run.trace.length} step${run.trace.length === 1 ? '' : 's'}`;
   $('trace').replaceChildren();
   renderCost(run);
@@ -209,7 +214,7 @@ function renderCost(run) {
   const tokens = usage.input_tokens + usage.output_tokens;
   const toolMs = run.trace.reduce((total, step) => total + (step.duration_ms || 0), 0);
   const modelMs = run.trace.reduce((total, step) => total + (step.model_ms || 0), 0);
-  const price = state.pricing;
+  const price = run.saved?.price || state.pricing;
   const cost = price ? (usage.input_tokens * price.input_per_mtok + usage.output_tokens * price.output_per_mtok) / 1e6 : null;
   const rows = [
     ['Total time', formatMs(run.duration_ms || 0)],
