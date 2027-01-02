@@ -30,7 +30,7 @@ def sample_invoice(account_id):
 
 # An invoice decides the route only when the customer is asking about money.
 # CHARGE_WORDS covers prefixed forms such as "overcharged", "unpaid" and "rebilled", but not a phone "charger".
-CHARGE_WORDS = (r"\w*charg(?:e[sd]?|ing|ebacks?)|(?:un|over|under|pre|re)?paid|(?:over|under|pre|re)?payments?|"
+CHARGE_WORDS = (r"(?:over|under|pre|re)?charg(?:e[sd]?|ing|ebacks?)|(?:un|over|under|pre|re)?paid|(?:over|under|pre|re)?payments?|"
                 r"refund\w*|reimburs\w*|(?:re)?bill(?:s|ed|ing)?|invoices?|debit\w*")
 PAYMENT_ISSUE = re.compile(rf"\b(?:{CHARGE_WORDS}|(?:auto|over|under|pre)?pay(?:ing|s|outs?)?|money|transactions?|twice|duplicat\w*|"
                            r"amounts?|credit(?:ed|s)?|fees?|pric(?:e[sd]?|ing)|costs?)\b", re.I)
