@@ -120,9 +120,10 @@ export function render(run) {
     const steps=element('ol');
     run.plan.steps.forEach(step=>steps.append(element('li',step)));
     agentState.append(steps);
-    if(run.plan.missing_information.length) {
+    const details = run.plan.missing_information.filter(info => !/^(?:none|n\/a|nothing)\b/i.test(info));
+    if(details.length) {
       agentState.append(element('h3','Missing customer details'));
-      run.plan.missing_information.forEach(info=>agentState.append(element('p',info)));
+      details.forEach(info=>agentState.append(element('p',info)));
     }
     const review=element('details');
     review.append(element('summary', reviewText.verification));
@@ -162,7 +163,7 @@ export function render(run) {
     const details=element('details'), summary=element('summary');
     const outcome = !step.ok ? 'error' : step.result?.passed===false ? 'revise' : 'ok';
     details.className='trace-'+outcome;
-    summary.append(element('span',String(step.step),'step'),element('span',outcome==='revise'?'Checked the draft and sent it back for correction':TOOL_HINTS[step.tool]||step.tool,'tool-label'),element('span',step.tool,'tool-hint'),element('span',outcome==='error'?'Failed':formatMs(stepTime(step)),'duration'));
+    summary.append(element('span',String(step.step),'step'),stepLabel(step,outcome),element('span',step.tool,'tool-hint'),element('span',outcome==='error'?'Failed':formatMs(stepTime(step)),'duration'));
     const bar = element('span', undefined, 'time-bar');
     bar.style.setProperty('--share', `${Math.max(2, Math.round(stepTime(step) / slowest * 100))}%`);
     bar.title = step.model_ms != null ? `Model ${formatMs(step.model_ms)}, tool ${formatMs(step.duration_ms)}` : `Tool ${formatMs(step.duration_ms)}`;
@@ -171,6 +172,18 @@ export function render(run) {
     $('trace').append(details);
   });
 }
+
+// A plain sentence for the step, and for a refused step the first reason it was refused.
+function stepLabel(step, outcome) {
+  const label = element('span', outcome === 'revise' ? 'Checked the draft and sent it back for correction'
+    : outcome === 'error' && step.tool === 'complete_case' ? 'Tried to submit a draft that had not passed the checks'
+    : TOOL_HINTS[step.tool] || step.tool, 'tool-label');
+  const reasons = outcome === 'revise' ? step.result?.issues || [] : outcome === 'error' ? [step.result?.error] : [];
+  if (reasons[0]) label.append(element('small', plain(reasons[0]) + (reasons.length > 1 ? ` (and ${reasons.length - 1} more)` : ''), 'step-reason'));
+  return label;
+}
+const plain = text => text.replace(/^(?:summary|reason|claims): /, '')
+  .replace(/\b(?:billing_review|support_review|identity_review|engineering_escalation)\b/g, name => name.replace('_', ' '));
 
 const TOOL_HINTS = {update_plan:'Recorded the investigation plan', search_knowledge:'Searched policies and playbooks',
   lookup_account:'Read the scoped account record', check_service:'Checked service status',
@@ -214,7 +227,8 @@ function renderCost(run) {
   const tokens = usage.input_tokens + usage.output_tokens;
   const toolMs = run.trace.reduce((total, step) => total + (step.duration_ms || 0), 0);
   const modelMs = run.trace.reduce((total, step) => total + (step.model_ms || 0), 0);
-  const price = run.saved?.price || state.pricing;
+  const exact = run.saved?.price || state.pricing;
+  const price = exact || state.listPrices[run.model];
   const cost = price ? (usage.input_tokens * price.input_per_mtok + usage.output_tokens * price.output_per_mtok) / 1e6 : null;
   const rows = [
     ['Total time', formatMs(run.duration_ms || 0)],
@@ -223,7 +237,7 @@ function renderCost(run) {
     ['Model calls', String(run.model_requests ?? (run.mode === 'live' ? 'Unknown' : 0))],
     ['Tokens', `${usage.input_tokens.toLocaleString()} in, ${usage.output_tokens.toLocaleString()} out`],
     ['Est. cost', run.mode === 'demo' ? '$0 (scripted demo)' : cost === null ? (tokens ? 'Set model prices to estimate' : 'None')
-      : `$${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}`],
+      : `$${cost < 0.1 ? cost.toFixed(4) : cost.toFixed(2)}${exact ? '' : ' at list price'}`],
   ];
   $('run-cost').replaceChildren(...rows.map(([label, value]) => {
     const row = element('div');

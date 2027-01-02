@@ -49,6 +49,7 @@ export async function initialize() {
   const config = await api('/api/config');
   state.requestWorker = config.request_worker;
   state.pricing = config.pricing || null;
+  state.listPrices = config.list_prices || {};
   if (config.pilot_stripe) {
     const option = element('option', 'My workspace, Stripe Sandbox invoice');
     option.value = 'workspace_invoice';

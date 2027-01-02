@@ -1,5 +1,6 @@
 """Read-only fixtures, lexical retrieval, and strict tool argument validation."""
 import json
+import re
 from pathlib import Path
 from .retrieval import Retriever, configured_mode, tokens
 from .verification import review_findings, CHECKS, LIMITATION
@@ -27,6 +28,9 @@ def sample_invoice(account_id):
                          for i in range(1, count + 1)]}
 
 
+# An invoice decides the route only when the customer is asking about money.
+PAYMENT_ISSUE = re.compile(r"\b(?:charg\w*|payments?|pay|paid|refund\w*|billing|billed|bills?|invoices?|debit\w*|money|transactions?|"
+                           r"twice|duplicat\w*|overpa\w*|amounts?|credit(?:ed)?)\b", re.I)
 TRIAGE_DOC = "KB-106"  # general triage playbook used when retrieval is low-confidence
 
 
@@ -56,6 +60,8 @@ class Tools:
         if workspace_policies:
             self.docs.extend(workspace_policies)
         self.issue_policy, self.issue_policy_metadata = self.match_workspace_policy(issue)
+        # Without an issue to read, keep the stricter payment rules.
+        self.payment_issue = not isinstance(issue, str) or bool(PAYMENT_ISSUE.search(issue))
         # Untrusted inputs are scanned for embedded instructions; flags inform reviewers, never routing.
         self.risk_flags = (scan(issue, "issue") if isinstance(issue, str) else []) + scan_policies(workspace_policies)
         self.retrieval_events = []
@@ -97,7 +103,13 @@ class Tools:
             identifier = self.issue_policy[0]["id"]
             if identifier not in refs:
                 issues.append(f"Retrieve and cite workspace policy {identifier}. Search using the original customer issue, then explain the policy's applicable guidance or any conflict.")
-        if self.stripe_invoice:
+        if self.stripe_invoice and not self.payment_issue:
+            # The invoice says nothing about sign-in, account status or other topics, so the topic rules above
+            # decide. Only a billing review still needs a payment pattern that supports it.
+            invoice = self.evidence.get("ACCOUNT")
+            if action == "billing_review" and (not invoice or invoice["billing_outcome"] != "duplicate"):
+                issues.append("Propose support_review. The invoice does not show a duplicate payment.")
+        elif self.stripe_invoice:
             if not {"ACCOUNT", "KB-101"}.issubset(refs):
                 issues.append("Retrieve and cite the Stripe Sandbox invoice evidence and KB-101.")
             invoice = self.evidence.get("ACCOUNT")
@@ -203,7 +215,11 @@ class Tools:
             return self.verify(args)
         if name == "complete_case":
             if self.verified_proposal != json.dumps(args, sort_keys=True):
-                raise ToolError("Call verify_case successfully with this exact proposal after the latest evidence/plan change, then complete_case. Address failed checks and verify again.")
+                # A draft that changed, or was never checked, is checked here. Nothing completes without passing,
+                # and a refusal names the problems instead of sending the model back empty-handed.
+                result = self.verify(args)
+                if not result["passed"]:
+                    raise ToolError("Not submitted. Fix these problems, then submit again: " + " ".join(result["issues"]))
             return args
 
 
@@ -222,7 +238,7 @@ DESCRIPTIONS = {
     "search_knowledge": "Search the support knowledge base for policies and playbooks by topic, or by ID such as KB-104.",
     "lookup_account": "Read the current run's scoped account or selected Stripe Sandbox invoice and payment evidence.",
     "check_service": "Read current demo service status. service must be api or exports.",
-    "complete_case": "Finish using the exact proposal that passed verify_case after the latest evidence or plan change. Does not execute the action. action must be billing_review, engineering_escalation, identity_review, or support_review.",
+    "complete_case": "Submit the proposal for human review. It is checked again if it differs from the draft that passed verify_case. Does not execute the action. action must be billing_review, engineering_escalation, identity_review, or support_review.",
     "verify_case": "Check the structured claims and both draft reply and reason against cited evidence: invoice amounts/counts, account plan/lock, service state/region and action policies. If passed is false, collect missing evidence or revise, then verify again. Cite retrieved evidence IDs. This is a mechanical checker, not proof of truth.",
 }
 

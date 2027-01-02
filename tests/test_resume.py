@@ -62,7 +62,7 @@ class ResumeTests(unittest.TestCase):
     def test_restored_verification_allows_only_the_exact_proposal(self):
         calls = [("update_plan", PLAN), ("search_knowledge", {"query": "duplicate payment"}), ("lookup_account", {}), ("verify_case", BILLING)]
         _, state = self.checkpoint_after(calls, 4)
-        changed = {**BILLING, "summary": "A changed proposal"}
+        changed = {**BILLING, "summary": "I have issued your refund for INV-204."}
         planner = FakePlanner([("complete_case", changed), ("complete_case", BILLING)])
         result = investigate("Charged twice", "acct_demo", "live", planner, resume_state=state)
         self.assertFalse(result["trace"][-2]["ok"])
@@ -94,7 +94,7 @@ class ResumeTests(unittest.TestCase):
     def test_total_tool_budget_is_not_reset_by_resume(self):
         _, state = self.checkpoint_after([("lookup_account", {})] * 15, 15)
         planner = FakePlanner([("lookup_account", {})])
-        with self.assertRaisesRegex(RuntimeError, "budget exhausted"):
+        with self.assertRaisesRegex(RuntimeError, "used all 16 steps"):
             investigate("Charged twice", "acct_demo", "live", planner, resume_state=state)
         self.assertEqual(len(planner.histories), 1)
 

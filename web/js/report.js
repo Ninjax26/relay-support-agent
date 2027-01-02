@@ -5,8 +5,8 @@ export function reviewLabels(run) {
   const reply = approved ? (run.reviewed_summary ? 'Approved reply · edited by reviewer' : 'Approved reply')
     : rejected ? 'Rejected reply' : 'Suggested customer reply';
   const decision = approved ? 'approved' : rejected ? 'rejected' : 'review required';
-  const verification = run.verification?.passed ? 'Evidence checks passed · ' + decision
-    : run.verification ? 'Draft needs correction · inspect feedback' : 'Verification not available';
+  const verification = run.verification?.passed ? 'Evidence checks passed, ' + decision
+    : run.verification ? 'The draft did not pass. See what was wrong' : 'Verification not available';
   let limitation = run.verification?.limitation || '';
   if (approved || rejected) limitation = limitation.replace('A passing result still requires human review.', '').trim();
   return {reply, verification, limitation};

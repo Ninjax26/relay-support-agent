@@ -147,7 +147,12 @@
           <div id="citations" class="citations"></div></section>
       </div>
       <section id="trace-section" class="trace-section" hidden aria-labelledby="trace-title"><div class="trace-header"><h2 id="trace-title">How Relay got here</h2><span id="trace-count" class="muted"></span></div>
-        <dl id="run-cost" class="run-cost" aria-label="Time and cost for this investigation"></dl><div id="trace"></div>
+        <dl id="run-cost" class="run-cost" aria-label="Time and cost for this investigation"></dl>
+        <details class="explain"><summary>What do these numbers mean?</summary><dl>
+          <dt>Steps</dt><dd>Each step is one thing the agent did: plan, look something up, check its draft or submit it. It gets 16 at most.</dd>
+          <dt>Model calls</dt><dd>How often Relay asked the AI what to do next. There is one call for each step.</dd>
+          <dt>Tokens</dt><dd>The pieces of text the AI reads (in) and writes (out), about four characters each. The whole case so far is read again at every step, so long cases add up quickly.</dd>
+          <dt>Est. cost</dt><dd>Tokens multiplied by the price of the AI model. The scripted demo uses no AI, so it costs nothing.</dd></dl></details><div id="trace"></div>
         <details id="plan-panel" class="plan-panel"><summary>Investigation plan and evidence checks</summary><section id="agent-state" class="agent-state"></section></details>
         <button class="link-button" id="download" type="button">Download the full record (JSON)</button></section>
     </div>

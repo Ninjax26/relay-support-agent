@@ -248,6 +248,16 @@ const check = (name, fn) => results.push([name, fn]);
     assert.equal(await p.locator('#approve').isVisible(), true);
   });
 
+  check('Refused drafts say why, and the numbers are explained', async () => {
+    await compose();
+    await p.locator('#saved-list button').first().click();
+    assert.equal(await p.locator('#trace .trace-revise .step-reason').count(), 3);
+    assert.match(await p.locator('#trace .step-reason').first().innerText(), /cite/i);
+    await p.locator('.explain summary').click();
+    assert.match(await p.locator('.explain').innerText(), /read again at every step/);
+    await accessible();
+  });
+
   check('A finished case appears without waiting for the slow poll', async () => {
     await compose();
     await p.locator('#message').fill('Timing check for API timeouts');

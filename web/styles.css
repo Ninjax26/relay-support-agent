@@ -165,6 +165,7 @@ summary{font-weight:550;overflow-wrap:anywhere}
 .practice-link{margin-block-start:20px}
 .workflow{padding-block-start:6px}
 .workflow ol{margin:14px 0 0;padding-inline-start:22px;display:grid;gap:16px;color:var(--muted)}
+.agent-state li::marker{font-variant-numeric:normal}
 .workflow li::marker{font-variant-numeric:normal;color:var(--text);font-weight:650}
 .workflow strong{color:var(--text);font-weight:600}
 
@@ -235,6 +236,11 @@ summary{font-weight:550;overflow-wrap:anywhere}
 .run-cost div{display:flex;gap:8px}
 .run-cost dt{color:var(--muted)}
 .run-cost dd{margin:0;font-weight:550}
+.explain{margin-block-end:12px;font-size:14px}
+.explain summary{color:var(--link);width:fit-content;padding-block:6px}
+.explain dl{display:grid;grid-template-columns:max-content minmax(0,64ch);gap:8px 20px;margin:8px 0 12px}
+.explain dt{font-weight:600}.explain dd{margin:0;color:var(--muted)}
+.step-reason{display:block;font-size:14px;font-weight:400;color:var(--muted);line-height:1.45;max-width:76ch;text-wrap:pretty}
 #trace details{border-block-end:1px solid var(--line)}
 #trace summary{display:grid;grid-template-columns:20px minmax(0,1fr) auto 64px 90px;gap:14px;align-items:center;padding:10px 0;font-weight:400;list-style:none}
 #trace summary::-webkit-details-marker{display:none}

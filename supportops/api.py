@@ -97,6 +97,11 @@ _COMPILED = [(method, re.compile(re.escape(rule).replace(re.escape("<run_id>"), 
              for method, rule, name, public in ROUTES]
 
 
+# Standard paid-tier text prices in USD per million tokens, read from Google's price page on 2 January 2027.
+LIST_PRICES = {"gemini-3.1-flash-lite": {"input_per_mtok": 0.25, "output_per_mtok": 1.50},
+               "gemini-3.8-flash": {"input_per_mtok": 1.50, "output_per_mtok": 7.50}}
+
+
 def pricing():
     """Optional model prices (USD per million tokens) for cost estimates; never guessed."""
     try:
@@ -377,7 +382,7 @@ class RelayAPI:
                                    "accounts": ["acct_demo", "acct_basic", "acct_locked"],
                                    "pilot_stripe": pilot.stripe_enabled(user_id),
                                    "pilot_zendesk": pilot.zendesk_domain(user_id) if self.request_worker else None,
-                                   "stripe_cases": stripe_cases, "pricing": pricing()})
+                                   "stripe_cases": stripe_cases, "pricing": pricing(), "list_prices": LIST_PRICES})
 
     def list_runs(self, req, user):
         try:
