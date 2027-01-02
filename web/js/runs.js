@@ -125,7 +125,7 @@ export async function pollWatch(id) {
       processDelivery(run);
       if(version!==run.version || version===null) { render(run); version=run.version; wait=250; }
       if(!active(run) && !delivering(run)) {
-        feedback(run.status==='cancelled'?'Investigation cancelled. No review ticket was created.':run.error || (run.ticket_delivery?.state==='failed'?'Ticket delivery failed. Approval is saved; retry delivery below.':['approved','rejected'].includes(run.status)?'Review decision saved.':'Investigation saved. Review the evidence before approving.'),!!run.error || run.ticket_delivery?.state==='failed');
+        feedback(run.status==='cancelled'?'Investigation cancelled. No review ticket was created.':run.error ? '' : (run.ticket_delivery?.state==='failed'?'Ticket delivery failed. Approval is saved; retry delivery below.':['approved','rejected'].includes(run.status)?'Review decision saved.':'Investigation saved. Review the evidence before approving.'),run.ticket_delivery?.state==='failed');
         await history();
         return;
       }
@@ -156,7 +156,7 @@ export async function watch(id) {
     else if (delivering(run)) feedback('Approval saved. Delivering the ticket to the help desk…');
     else {
       source.close(); state.activeStream=null;
-      feedback(run.status==='cancelled'?'Investigation cancelled. No review ticket was created.':run.error || (run.ticket_delivery?.state==='failed'?'Ticket delivery failed. Approval is saved.':['approved','rejected'].includes(run.status)?'Review decision saved.':'Investigation saved. Review the evidence before approving.'),!!run.error || run.ticket_delivery?.state==='failed');
+      feedback(run.status==='cancelled'?'Investigation cancelled. No review ticket was created.':run.error ? '' : (run.ticket_delivery?.state==='failed'?'Ticket delivery failed. Approval is saved.':['approved','rejected'].includes(run.status)?'Review decision saved.':'Investigation saved. Review the evidence before approving.'),run.ticket_delivery?.state==='failed');
       history().catch(error=>feedback(error.message,true));
     }
   };

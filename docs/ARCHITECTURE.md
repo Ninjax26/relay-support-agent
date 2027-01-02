@@ -35,6 +35,6 @@ Without any connector, approval records a local review ticket and nothing leaves
 
 1. `POST /api/runs` validates the request and enqueues it (idempotent per `request_id`).
 2. A worker, or the browser's process request on Vercel, claims the job and runs `investigate()`; every tool call is checkpointed.
-3. `verify_case` must pass for the exact proposal before `complete_case` is accepted.
+3. Every proposal must pass the checks against the current evidence. `complete_case` runs them itself if the draft differs from the one `verify_case` passed.
 4. The reviewer's decision is saved in one transaction with the case version it was based on; an approval creates the ticket and, if a connector is configured, queues one delivery.
 5. Recovery passes (daily, best effort) finish abandoned jobs and deliveries.

@@ -147,8 +147,10 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(tools.call("verify_case", proposal)["passed"])
         tools.call("lookup_account", {})
         self.assertIsNone(tools.verification)
-        with self.assertRaises(ToolError):
-            tools.call("complete_case", proposal)
+        self.assertIsNone(tools.verified_proposal)
+        # The draft is not trusted any more: completing it runs every check against the new evidence.
+        self.assertEqual(tools.call("complete_case", proposal), proposal)
+        self.assertTrue(tools.verification["passed"])
 
     def test_plan_change_clears_displayed_verification(self):
         tools = self.prepared()

@@ -8,7 +8,7 @@ Before a proposal reaches human review, `verify_case` checks both the customer r
 2. It submits a draft with citations and a proposed review action.
 3. The backend selects **only cited, retrieved records** for consistency checks. Merely retrieving another record does not support the draft.
 4. Recognized contradictions return `passed: false`, human-readable `issues`, and structured `findings` containing a rule code, proposal field, matched claim, relevant source IDs, and corrective feedback. Source IDs in a failed finding identify needed evidence; they do not mean that evidence was cited.
-5. In live mode, the model can collect evidence or revise the draft and verify again within the existing sixteen-call budget. Failed verification clears completion permission; `complete_case` rejects a failed or changed draft.
+5. In live mode, the model can collect evidence or revise the draft and verify again within the existing sixteen-call budget. Failed verification clears completion permission; `complete_case` checks a changed draft again and refuses it, with reasons, if it fails.
 6. A passing draft requires human approval before one local review ticket can be created. No refund, account unlock, cancellation, or export rerun is executed.
 
 ## Structured claims

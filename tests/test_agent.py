@@ -87,10 +87,13 @@ class AgentTests(unittest.TestCase):
         tools.call("lookup_account", {})
         self.assertTrue(tools.call("verify_case", BILLING)["passed"])
         with self.assertRaises(ToolError):
-            tools.call("complete_case", {**BILLING, "summary": "A different reply"})
+            tools.call("complete_case", {**BILLING, "summary": "I have issued your refund for INV-204."})
+        self.assertFalse(tools.verification["passed"])
+        # New evidence clears the earlier pass, so the same draft is checked again before it can complete.
         tools.call("check_service", {"service": "api"})
-        with self.assertRaises(ToolError):
-            tools.call("complete_case", BILLING)
+        self.assertIsNone(tools.verified_proposal)
+        self.assertEqual(tools.call("complete_case", BILLING), BILLING)
+        self.assertTrue(tools.verification["passed"])
 
     def test_checker_rejects_unknown_incident_and_executed_refund(self):
         tools = Tools("acct_demo")
@@ -112,7 +115,7 @@ class AgentTests(unittest.TestCase):
 
     def test_live_budget_stops_loop(self):
         planner = FakePlanner([("lookup_account", {})] * MAX_STEPS)
-        with self.assertRaisesRegex(RuntimeError, "budget exhausted"):
+        with self.assertRaisesRegex(RuntimeError, "used all 16 steps"):
             investigate("Help", "acct_demo", "live", planner)
 
     def test_input_validation(self):

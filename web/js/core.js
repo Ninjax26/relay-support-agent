@@ -15,6 +15,7 @@ export const state = {
   queueRequest: 0,
   queueTimer: undefined,
   pricing: null,
+  listPrices: {},
 };
 export const activeRequests = new Map();
 export const active = run => ["queued", "running"].includes(run.status);

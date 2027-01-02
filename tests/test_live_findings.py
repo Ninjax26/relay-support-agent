@@ -11,14 +11,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from supportops.agent import GeminiPlanner, investigate
+from supportops.agent import GeminiPlanner, investigate, model_view
 from supportops.auth import Accounts
 from supportops.connectors.deliveries import DeliveryRunner
 from supportops.connectors.ticket_sandbox import HostedSandboxConnector
 from supportops.jobs import JobRunner
 from supportops.recovery import recover
 from supportops.store import Store
-from supportops.tools import Tools
+from supportops.tools import ToolError, Tools
 from supportops.verification import check_reply
 
 
@@ -73,6 +73,68 @@ class DemoRoutingTests(unittest.TestCase):
             self.assertTrue(run["plan"]["missing_information"], message)
             for item in run["plan"]["missing_information"]:
                 self.assertNotIn(item, run["answer"]["summary"])
+
+
+class InvoiceCaseWithAnotherQuestionTests(unittest.TestCase):
+    """A question that is not about money, asked on an invoice that was paid twice, used to have no passing answer."""
+    ISSUE = "check if my account is still active."
+
+    def invoice(self, outcome):
+        counts = {"duplicate": 2, "single": 1}[outcome]
+        return {"id": "ACCOUNT", "name": "Invoice A", "source": "stripe_sandbox", "invoice": "in_TEST1", "invoice_amount": "49.00",
+                "invoice_amount_minor": 4900, "invoice_overpaid": "0.00", "invoice_overpaid_minor": 0, "currency": "USD",
+                "billing_outcome": outcome,
+                "payments": [{"invoice": "in_TEST1", "payment_id": str(i), "amount": "49.00", "amount_minor": 4900,
+                              "requested_minor": 4900, "currency": "USD", "state": "settled"} for i in range(counts)]}
+
+    def verify(self, issue, outcome, action, refs, text="I cannot see whether your account is active. Could you share the name on it?"):
+        tools = Tools("workspace_invoice", issue=issue, invoice_snapshot=self.invoice(outcome), require_claims=True)
+        tools.call("update_plan", {"objective": "x", "steps": ["a"], "missing_information": []})
+        tools.call("lookup_account", {})
+        for ref in ("KB-101", "KB-103", "KB-106"):
+            tools.search(ref)
+        return tools.call("verify_case", {"summary": text, "citations": refs, "action": action, "reason": "A person should look.", "claims": []})
+
+    def test_the_topic_decides_the_route(self):
+        self.assertTrue(self.verify(self.ISSUE, "duplicate", "support_review", ["KB-106"])["passed"])
+        self.assertTrue(self.verify("I cannot log in", "duplicate", "identity_review", ["ACCOUNT", "KB-103"])["passed"])
+        self.assertFalse(self.verify(self.ISSUE, "single", "billing_review", ["ACCOUNT", "KB-101"])["passed"])
+
+    def test_payment_questions_still_follow_the_invoice(self):
+        issue = "I was charged twice"
+        self.assertFalse(self.verify(issue, "duplicate", "support_review", ["ACCOUNT", "KB-101"])["passed"])
+        self.assertTrue(self.verify(issue, "duplicate", "billing_review", ["ACCOUNT", "KB-101"])["passed"])
+        self.assertFalse(self.verify(issue, "single", "billing_review", ["ACCOUNT", "KB-101"])["passed"])
+
+    def test_scripted_agent_says_what_the_invoice_cannot_show(self):
+        run = investigate(self.ISSUE, "workspace_invoice", invoice_snapshot=self.invoice("duplicate"))
+        self.assertEqual(run["answer"]["action"], "support_review")
+        self.assertIn("only includes an invoice record", run["answer"]["summary"])
+
+
+class LoopFeedbackTests(unittest.TestCase):
+    def test_a_refused_submission_names_the_problems(self):
+        tools = Tools("acct_demo", require_claims=True)
+        tools.call("update_plan", {"objective": "x", "steps": ["a"], "missing_information": []})
+        tools.search("KB-106")
+        draft = {"summary": "We have raised this with engineering.", "citations": ["KB-106"], "action": "support_review", "reason": "Unclear.", "claims": []}
+        with self.assertRaisesRegex(ToolError, "Describe review as a proposal"):
+            tools.call("complete_case", draft)
+        self.assertFalse(tools.verification["passed"])
+        good = {**draft, "summary": "Could you share the steps and any error message?"}
+        self.assertEqual(tools.call("complete_case", good), good)
+        self.assertTrue(tools.verification["passed"])
+
+    def test_repeated_text_is_not_sent_back_to_the_model(self):
+        tools = Tools("acct_demo")
+        first = tools.search("KB-104")
+        trace = [{"tool": "search_knowledge", "ok": True, "result": first}]
+        self.assertIn("text", model_view("search_knowledge", first, [], 9)[0])
+        again = model_view("search_knowledge", tools.search("KB-104"), trace, 8)
+        self.assertNotIn("text", again[0])
+        self.assertEqual(again[0]["id"], "KB-104")
+        result = {"passed": False, "issues": ["Cite it."], "checks": ["a"], "findings": [{}], "limitation": "long"}
+        self.assertEqual(model_view("verify_case", result, [], 7), {"passed": False, "issues": ["Cite it."], "steps_left": 7})
 
 
 class SavedRunTests(unittest.TestCase):
