@@ -48,11 +48,18 @@ WORD_AMOUNT = re.compile(
     rf"ninety|hundred|thousand|million|billion)[\s-]+(?:{_CURRENCY})\b", re.I)
 REGION = re.compile(r"\b[a-z]{2}(?:-[a-z]+)+-\d+\b", re.I)
 INCIDENT = re.compile(r"\bINC-[a-z0-9]+\b", re.I)
-PLAN = re.compile(r"\b(?<!whether )(?<!if )(?:(?:your|the|current)\s+(?:account\s+)?plan\s+is|(?:is|are)\s+on\s+the)\s+(Basic|Pro|Business)\b", re.I)
-# "Whether" and "if" leave the fact open, so they are not claims.
-LOCK = re.compile(r"\b(?<!whether )(?<!if )(?:your|the) account is (not (?:marked )?|marked )?locked\b", re.I)
+PLAN = re.compile(r"\b(?:(?:your|the|current)\s+(?:account\s+)?plan\s+is|(?:is|are)\s+on\s+the)\s+(Basic|Pro|Business)\b", re.I)
+LOCK = re.compile(r"\b(?:your|the) account is (not (?:marked )?|marked )?locked\b", re.I)
 COUNT = re.compile(rf"\b(one|two|three|four|five|\d+)\s+(?:full\s+)?(?:settled|paid)\s+(?:(?:{MONEY.pattern})\s+)?(?:payments?|allocations?)\b", re.I)
 WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+
+
+def left_open(text, start):
+    """True when "whether" or "if" leads straight into the statement, as in "if your account is on the Pro plan".
+
+    A comma or more than three words in between ends the condition, so "If that fails, you are on the Basic plan" is a claim.
+    """
+    return bool(re.search(r"\b(?:whether|if)\s+(?:[\w']+\s+){0,3}$", text[:start], re.I))
 
 
 def schema():
@@ -189,9 +196,11 @@ def undeclared(proposal, claims):
                 if (kind, match[0].lower()) not in declared:
                     missing(kind, match[0])
         for match in PLAN.finditer(text):
-            if ("account_plan", match[1].lower()) not in declared:
+            if not left_open(text, match.start()) and ("account_plan", match[1].lower()) not in declared:
                 missing("account_plan", match[0])
         for match in LOCK.finditer(text):
+            if left_open(text, match.start()):
+                continue
             locked = "false" if (match[1] or "").lower().startswith("not") else "true"
             if ("account_locked", locked) not in declared:
                 missing("account_locked", match[0])

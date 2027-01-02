@@ -111,7 +111,7 @@ class InvoiceCaseWithAnotherQuestionTests(unittest.TestCase):
                       "Please reimburse me", "The fee is wrong", "autopay is broken", "I saw a chargeback", "an overpayment"):
             with self.subTest(issue=issue):
                 self.assertFalse(self.verify(issue, "duplicate", "support_review", ["KB-106"])["passed"])
-        for issue in (self.ISSUE, "I lost my phone charger", "I cannot log in", "My export failed"):
+        for issue in (self.ISSUE, "I lost my phone charger", "I was discharged from the team", "I cannot log in", "My export failed"):
             with self.subTest(issue=issue):
                 self.assertTrue(self.verify(issue, "duplicate", "support_review", ["KB-106"])["passed"])
 
@@ -148,6 +148,12 @@ class OpenQuestionTests(unittest.TestCase):
         self.assertFalse(passed("Your account is locked."))
         self.assertFalse(passed("I checked, and the account is locked."))
         self.assertFalse(passed("Your plan is Basic."))
+        for text in ("If you are on the Business plan, exports are included.", "If your account is on the Basic plan, exports are not included.",
+                     "I cannot see whether the workspace is on the Basic plan."):
+            self.assertTrue(passed(text + " Please share the error."), text)
+        for text in ("You are on the Basic plan.", "If that fails, you are on the Basic plan.",
+                     "If you need more help, your account is locked."):
+            self.assertFalse(passed(text + " Please share the error."), text)
 
 
 class LoopFeedbackTests(unittest.TestCase):

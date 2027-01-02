@@ -115,7 +115,7 @@ export function processDelivery(run) {
 function announceResult(run) {
   if (run.status === 'cancelled') feedback('Investigation cancelled. No review ticket was created.');
   else if (run.error) feedback('Investigation stopped. ' + run.error, true, viewing('case'));
-  else if (run.ticket_delivery?.state === 'failed') feedback('Ticket delivery failed. Approval is saved; retry delivery below.', true);
+  else if (run.ticket_delivery?.state === 'failed') feedback('Ticket delivery failed. Approval is saved.', true);
   else feedback(['approved', 'rejected'].includes(run.status) ? 'Review decision saved.' : 'Investigation saved. Review the evidence before approving.');
 }
 export async function pollWatch(id) {
