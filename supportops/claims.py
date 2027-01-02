@@ -59,7 +59,7 @@ def left_open(text, start):
 
     A comma or more than three words in between ends the condition, so "If that fails, you are on the Basic plan" is a claim.
     """
-    return bool(re.search(r"\b(?:whether|if)\s+(?:[\w']+\s+){0,3}$", text[:start], re.I))
+    return bool(re.search(r"\b(?:whether|if)[^\S\r\n]+(?:[\w']+[^\S\r\n]+){0,3}$", text[:start], re.I))
 
 
 def schema():
