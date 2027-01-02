@@ -258,6 +258,36 @@ const check = (name, fn) => results.push([name, fn]);
     await accessible();
   });
 
+  check('A failed case is announced as an error on both update paths', async () => {
+    await open(outage);
+    const failed = await p.evaluate(async id => ({...(await (await fetch('/api/runs/' + id)).json()), status: 'failed', answer: null, error: 'Relay used all 16 steps.'}), outage);
+    const path = `**/api/runs/${outage}`;
+    await p.route(path, route => route.fulfill({json: failed}));
+    await p.evaluate(run => {
+      window.realEvents = window.EventSource;
+      window.EventSource = class { constructor() { setTimeout(() => this.onmessage({data: JSON.stringify(run)}), 50); } close() {} };
+    }, failed);
+    const runs = (await p.evaluate(() => document.querySelector('link[rel=modulepreload][href$="/runs.js"]').href));
+    const core = runs.replace('runs.js', 'core.js');
+    try {
+      for (const polling of [true, false]) {
+        await p.evaluate(async ([core, polling]) => { const {state, feedback} = await import(core); state.requestWorker = polling; feedback(''); }, [core, polling]);
+        await p.locator(`button[data-run="${outage}"]`).click();
+        await wait(() => document.querySelector('#feedback').textContent === 'Investigation stopped. Relay used all 16 steps.');
+        assert.equal(await p.locator('#feedback').evaluate(n => n.classList.contains('error')), true);
+        // The card already shows it, so it is not repeated above the title or in a pop-up.
+        assert.ok(await p.locator('#feedback').evaluate(n => n.getBoundingClientRect().height <= 1));
+        assert.equal(await p.locator('#toasts .toast-error').count(), 0);
+        await compose();
+        assert.ok(await p.locator('#feedback').evaluate(n => n.getBoundingClientRect().height > 10), 'visible while writing a new case');
+      }
+    } finally {
+      await p.unroute(path);
+      await p.evaluate(async core => { window.EventSource = window.realEvents; (await import(core)).state.requestWorker = true; }, core);
+      await open(outage);
+    }
+  });
+
   check('A finished case appears without waiting for the slow poll', async () => {
     await compose();
     await p.locator('#message').fill('Timing check for API timeouts');

@@ -54,6 +54,14 @@ COUNT = re.compile(rf"\b(one|two|three|four|five|\d+)\s+(?:full\s+)?(?:settled|p
 WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 
 
+def left_open(text, start):
+    """True when "whether" or "if" leads straight into the statement, as in "if your account is on the Pro plan".
+
+    A comma or more than three words in between ends the condition, so "If that fails, you are on the Basic plan" is a claim.
+    """
+    return bool(re.search(r"\b(?:whether|if)[^\S\r\n]+(?:[\w']+[^\S\r\n]+){0,3}$", text[:start], re.I))
+
+
 def schema():
     """JSON schema for the claims argument (strict-mode compatible)."""
     return {"type": "array", "description": "Every factual assertion in the reply and reason. Use [] if none. Types: "
@@ -188,9 +196,11 @@ def undeclared(proposal, claims):
                 if (kind, match[0].lower()) not in declared:
                     missing(kind, match[0])
         for match in PLAN.finditer(text):
-            if ("account_plan", match[1].lower()) not in declared:
+            if not left_open(text, match.start()) and ("account_plan", match[1].lower()) not in declared:
                 missing("account_plan", match[0])
         for match in LOCK.finditer(text):
+            if left_open(text, match.start()):
+                continue
             locked = "false" if (match[1] or "").lower().startswith("not") else "true"
             if ("account_locked", locked) not in declared:
                 missing("account_locked", match[0])

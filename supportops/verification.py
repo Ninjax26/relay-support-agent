@@ -9,7 +9,7 @@ import unicodedata
 from collections import Counter
 from decimal import Decimal
 from .safety import SIGNALS, negated
-from .claims import MONEY, WORD_AMOUNT, check_claims, money_value, undeclared
+from .claims import MONEY, WORD_AMOUNT, check_claims, left_open, money_value, undeclared
 
 CHECKS = ["structured claims against cited records", "cited structured identifiers", "invoice amounts, currencies and settled counts",
           "account plan and lock state", "export eligibility", "service state and incident region",
@@ -216,11 +216,11 @@ def check_proposal(proposal, evidence, declared=True):
                     fail("payment", field, clause, ["ACCOUNT"], "An explicit denial of duplicate payments contradicts or lacks the cited ledger. Express uncertainty if evidence is incomplete.")
 
             for match in re.finditer(r"\b(?:your|the|current)\s+(?:account\s+)?plan\s+is\s+(Basic|Pro|Business)\b", clause, re.I):
-                if match[1].lower() != str(account.get("plan", "")).lower():
+                if not left_open(clause, match.start()) and match[1].lower() != str(account.get("plan", "")).lower():
                     fail("account_plan", field, match[0], ["ACCOUNT"], "The claimed plan does not match the cited account. Retrieve and cite ACCOUNT and use its plan.")
             for match in re.finditer(r"\b(?:your|the) account is (not (?:marked )?|marked )?locked\b", clause, re.I):
                 locked = not (match[1] or "").lower().startswith("not")
-                if "locked" not in account or account["locked"] != locked:
+                if not left_open(clause, match.start()) and ("locked" not in account or account["locked"] != locked):
                     fail("account_locked", field, match[0], ["ACCOUNT"], "The claimed lock state does not match the cited account.")
             eligibility = re.search(r"\b(?:your|the current|current) (?:account |plan )?(?:plan )?(supports?|is (?:not )?eligible for) exports\b", clause, re.I)
             if eligibility:

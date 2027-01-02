@@ -106,10 +106,54 @@ class InvoiceCaseWithAnotherQuestionTests(unittest.TestCase):
         self.assertTrue(self.verify(issue, "duplicate", "billing_review", ["ACCOUNT", "KB-101"])["passed"])
         self.assertFalse(self.verify(issue, "single", "billing_review", ["ACCOUNT", "KB-101"])["passed"])
 
+    def test_payment_wording_keeps_the_payment_rules(self):
+        for issue in ("I was overcharged", "my account is unpaid", "You undercharged me", "There is a surcharge", "I was rebilled",
+                      "Please reimburse me", "The fee is wrong", "autopay is broken", "I saw a chargeback", "an overpayment"):
+            with self.subTest(issue=issue):
+                self.assertFalse(self.verify(issue, "duplicate", "support_review", ["KB-106"])["passed"])
+        for issue in (self.ISSUE, "I lost my phone charger", "I was discharged from the team", "I cannot log in", "My export failed"):
+            with self.subTest(issue=issue):
+                self.assertTrue(self.verify(issue, "duplicate", "support_review", ["KB-106"])["passed"])
+
+    def test_scripted_agent_routes_by_topic_on_an_invoice_case(self):
+        for issue, outcome, action, cited in (
+                ("I cannot log in", "duplicate", "identity_review", "KB-103"),
+                ("My export failed", "duplicate", "support_review", "KB-104"),
+                ("The API returns 503 errors", "duplicate", "engineering_escalation", "KB-102"),
+                ("I was overcharged", "duplicate", "billing_review", "KB-101"),
+                ("I was overcharged", "single", "support_review", "KB-101"),
+                ("The API returned 503 while I was paying my invoice", "duplicate", "billing_review", "KB-101")):
+            with self.subTest(issue=issue, outcome=outcome):
+                run = investigate(issue, "workspace_invoice", invoice_snapshot=self.invoice(outcome))
+                self.assertTrue(run["verification"]["passed"])
+                self.assertEqual(run["answer"]["action"], action)
+                self.assertIn(cited, run["answer"]["citations"])
+
     def test_scripted_agent_says_what_the_invoice_cannot_show(self):
         run = investigate(self.ISSUE, "workspace_invoice", invoice_snapshot=self.invoice("duplicate"))
         self.assertEqual(run["answer"]["action"], "support_review")
         self.assertIn("only includes an invoice record", run["answer"]["summary"])
+
+
+class OpenQuestionTests(unittest.TestCase):
+    def test_saying_a_fact_is_unknown_is_not_claiming_it(self):
+        def passed(text):
+            tools = Tools("acct_demo", require_claims=True)
+            tools.call("update_plan", {"objective": "x", "steps": ["a"], "missing_information": []})
+            tools.call("lookup_account", {})
+            tools.search("KB-103")
+            return tools.call("verify_case", {"summary": text, "citations": ["ACCOUNT", "KB-103"], "action": "identity_review", "reason": "Review.", "claims": []})["passed"]
+        self.assertTrue(passed("I cannot see whether your account is locked. Please share the error."))
+        self.assertTrue(passed("I cannot tell if your plan is Pro. Please share the error."))
+        self.assertFalse(passed("Your account is locked."))
+        self.assertFalse(passed("I checked, and the account is locked."))
+        self.assertFalse(passed("Your plan is Basic."))
+        for text in ("If you are on the Business plan, exports are included.", "If your account is on the Basic plan, exports are not included.",
+                     "I cannot see whether the workspace is on the Basic plan."):
+            self.assertTrue(passed(text + " Please share the error."), text)
+        for text in ("You are on the Basic plan.", "If that fails, you are on the Basic plan.",
+                     "If you need more help, your account is locked."):
+            self.assertFalse(passed(text + " Please share the error."), text)
 
 
 class LoopFeedbackTests(unittest.TestCase):

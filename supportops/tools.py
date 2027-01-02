@@ -29,8 +29,11 @@ def sample_invoice(account_id):
 
 
 # An invoice decides the route only when the customer is asking about money.
-PAYMENT_ISSUE = re.compile(r"\b(?:charg\w*|payments?|pay|paid|refund\w*|billing|billed|bills?|invoices?|debit\w*|money|transactions?|"
-                           r"twice|duplicat\w*|overpa\w*|amounts?|credit(?:ed)?)\b", re.I)
+# CHARGE_WORDS covers prefixed forms such as "overcharged", "unpaid" and "rebilled", but not a phone "charger".
+CHARGE_WORDS = (r"(?:over|under|pre|re|sur)?charg(?:e[sd]?|ing|ebacks?)|(?:un|over|under|pre|re)?paid|(?:over|under|pre|re)?payments?|"
+                r"refund\w*|reimburs\w*|(?:re)?bill(?:s|ed|ing)?|invoices?|debit\w*")
+PAYMENT_ISSUE = re.compile(rf"\b(?:{CHARGE_WORDS}|(?:auto|over|under|pre)?pay(?:ing|s|outs?)?|money|transactions?|twice|duplicat\w*|"
+                           r"amounts?|credit(?:ed|s)?|fees?|pric(?:e[sd]?|ing)|costs?)\b", re.I)
 TRIAGE_DOC = "KB-106"  # general triage playbook used when retrieval is low-confidence
 
 
@@ -111,14 +114,14 @@ class Tools:
                 issues.append("Propose support_review. The invoice does not show a duplicate payment.")
         elif self.stripe_invoice:
             if not {"ACCOUNT", "KB-101"}.issubset(refs):
-                issues.append("Retrieve and cite the Stripe Sandbox invoice evidence and KB-101.")
+                issues.append("This is a payment question about an invoice: retrieve and cite ACCOUNT and KB-101.")
             invoice = self.evidence.get("ACCOUNT")
             if not invoice:
                 issues.append("Read the Stripe Sandbox invoice with lookup_account before proposing a review.")
             else:
                 expected = "billing_review" if invoice["billing_outcome"] == "duplicate" else "support_review"
                 if action != expected:
-                    issues.append(f"Propose {expected} for the observed Stripe Sandbox payment pattern.")
+                    issues.append(f"Change the action to {expected}. The invoice's payment pattern decides the route for payment questions.")
         findings = review_findings(proposal, {ref: self.evidence[ref] for ref in refs if ref in self.evidence})
         issues.extend(finding["message"] for finding in findings)
         summary = proposal["summary"]
