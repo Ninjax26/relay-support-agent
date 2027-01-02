@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.request
 from .verification import billing_requirements
-from .tools import Tools, ToolError, definitions
+from .tools import CHARGE_WORDS, Tools, ToolError, definitions
 from .checkpoints import make_binding, pack_state, validate_state, restore_tools, resumable, active_elapsed_ms
 
 MAX_STEPS = 16
@@ -223,7 +223,7 @@ API_NAME = r"\b(?:api|webhooks?|integrations?)\b"
 API_TROUBLE = r"\b(?:time[ds]?[ -]?outs?|timing out|5\d\d|latency|slow\w*|outages?|down|unavailable|unresponsive|incidents?|degraded)\b"
 API_FAILURE = r"\b(?:errors?|fail\w*|status|broken|not working)\b"
 DEMO_TOPICS = (
-    ("billing", r"\b(?:charg\w*|payments?|paid|refund\w*|billing|billed|bills?|invoices?|debit\w*|cancel\w*)\b"),
+    ("billing", rf"\b(?:{CHARGE_WORDS}|cancel\w*)\b"),
     ("login", r"\b(?:log[ -]?ins?|logging in|sign[ -]?in|signing in|passwords?|locked|unlock|otp|2fa|mfa)\b"),
     ("export", r"\bexport\w*\b"),
 )
@@ -269,7 +269,7 @@ def demo_topic(message):
         if re.search(pattern, text):
             if topic == "billing" and re.search(DEMO_HOW_TO, text) and not re.search(DEMO_REPEATED + r"|\brefund", text):
                 return "other", text
-            if topic == "billing" and "cancel" in text and not re.search(r"\b(?:charg\w*|payments?|paid|refund\w*|invoices?|debit\w*)\b", text):
+            if topic == "billing" and "cancel" in text and not re.search(rf"\b(?:{CHARGE_WORDS})\b", text.replace("billing", "")):
                 return "cancellation", text
             return topic, text
     if re.search(API_NAME, text) and re.search(API_FAILURE, text) or re.search(r"\b(?:time[ds]?[ -]?outs?|503|latency|outages?)\b", text):
@@ -304,10 +304,21 @@ def demo_calls(message, tools):
     yield "lookup_account", {}
     account = tools.evidence.get("ACCOUNT", {})
     unknown = []  # what the reviewer still cannot tell from the records, not a copy of the reply
-    if tools.stripe_invoice and not tools.payment_issue and topic != "api":
+    if tools.stripe_invoice and tools.payment_issue:
+        topic = "invoice"  # the payment records decide, whatever else the message mentions
+    if topic == "login" and tools.stripe_invoice:
+        summary = "Use the verified password reset page; never share a password, OTP, or API key. This case only includes an invoice record, so I cannot see whether your account is locked. Please share the error message, without credentials, for identity review."
+        action, refs, claims, unknown = "identity_review", ["KB-103", "ACCOUNT"], [], ["Whether the account is locked"]
+    elif topic == "export" and tools.stripe_invoice:
+        yield "check_service", {"service": "exports"}
+        state = tools.evidence.get("STATUS-exports", {}).get("state", "unknown")
+        summary = f"The export service is {state}. This case only includes an invoice record, so I cannot see whether your plan includes exports. Please provide the job ID and failure timestamp for investigation."
+        action, refs = "support_review", ["KB-104", "ACCOUNT", "STATUS-exports"]
+        claims, unknown = [{"type": "service_state", "subject": "exports", "value": state}], ["Which plan the customer has"]
+    elif tools.stripe_invoice and topic not in ("api", "invoice"):
         summary = "This case only includes an invoice record, so I cannot check that for you here. Please share the name on your account and what you see on screen, so a support specialist can look it up."
         action, refs, claims, unknown = "support_review", ["KB-106"], [], ["Anything beyond this invoice"]
-    elif tools.stripe_invoice and topic != "api":
+    elif topic == "invoice":
         outcome = account.get("billing_outcome")
         if outcome is None:
             raise RuntimeError("Stripe Sandbox invoice evidence is unavailable. Inspect the lookup result and retry.")

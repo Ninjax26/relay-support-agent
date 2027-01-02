@@ -37,9 +37,10 @@ export async function api(path, body) {
   }
   return result;
 }
-export function feedback(text, error=false) {
+export function feedback(text, error=false, shownInCase=false) {
   $('feedback').textContent=text; $('feedback').classList.toggle('error', error);
-  if (error) import('./ui.js').then(ui => ui.toast(text, 'error'));
+  $('feedback').classList.toggle('in-case', shownInCase);
+  if (error && !shownInCase) import('./ui.js').then(ui => ui.toast(text, 'error'));
 }
 export function element(tag, text, className) { const node=document.createElement(tag); if(text!==undefined) node.textContent=text; if(className) node.className=className; return node; }
 const STATUS_LABELS = {awaiting_approval: 'Needs review', delivery_failed: 'Delivery failed', saved: 'Recorded AI run'};

@@ -48,8 +48,9 @@ WORD_AMOUNT = re.compile(
     rf"ninety|hundred|thousand|million|billion)[\s-]+(?:{_CURRENCY})\b", re.I)
 REGION = re.compile(r"\b[a-z]{2}(?:-[a-z]+)+-\d+\b", re.I)
 INCIDENT = re.compile(r"\bINC-[a-z0-9]+\b", re.I)
-PLAN = re.compile(r"\b(?:(?:your|the|current)\s+(?:account\s+)?plan\s+is|(?:is|are)\s+on\s+the)\s+(Basic|Pro|Business)\b", re.I)
-LOCK = re.compile(r"\b(?:your|the) account is (not (?:marked )?|marked )?locked\b", re.I)
+PLAN = re.compile(r"\b(?<!whether )(?<!if )(?:(?:your|the|current)\s+(?:account\s+)?plan\s+is|(?:is|are)\s+on\s+the)\s+(Basic|Pro|Business)\b", re.I)
+# "Whether" and "if" leave the fact open, so they are not claims.
+LOCK = re.compile(r"\b(?<!whether )(?<!if )(?:your|the) account is (not (?:marked )?|marked )?locked\b", re.I)
 COUNT = re.compile(rf"\b(one|two|three|four|five|\d+)\s+(?:full\s+)?(?:settled|paid)\s+(?:(?:{MONEY.pattern})\s+)?(?:payments?|allocations?)\b", re.I)
 WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 

@@ -126,7 +126,7 @@ textarea{display:block;resize:vertical;line-height:1.6}
 
 main{min-width:0;padding:32px clamp(20px,3.4vw,48px) 56px}
 main>.feedback{margin-block-end:12px}
-main[data-view=case]>.feedback:not(.error){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+main[data-view=case]>.feedback:not(.error),main[data-view=case]>.feedback.in-case{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 main[data-view=case] .compose-view,main[data-view=compose] .case-view{display:none}
 
 /* Writing a case */
